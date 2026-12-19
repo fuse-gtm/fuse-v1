@@ -1,15 +1,16 @@
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { hasObjectMetadataItemPositionField } from '@/object-metadata/utils/hasObjectMetadataItemPositionField';
 import { getRecordsFromRecordConnection } from '@/object-record/cache/utils/getRecordsFromRecordConnection';
+import { type RecordGqlConnectionEdgesRequired } from '@/object-record/graphql/types/RecordGqlConnectionEdgesRequired';
 import { useGroupByRecordsQuery } from '@/object-record/hooks/useGroupByRecordsQuery';
 import { useRecordCalendarContextOrThrow } from '@/object-record/record-calendar/contexts/RecordCalendarContext';
-import { useRecordCalendarQueryDateRangeFilter } from '@/object-record/record-calendar/month/hooks/useRecordCalendarQueryDateRangeFilter';
+import { useRecordCalendarQueryDateRangeFilter } from '@/object-record/record-calendar/hooks/useRecordCalendarQueryDateRangeFilter';
 import { useRelevantRecordsGqlFields } from '@/object-record/record-field/hooks/useRelevantRecordsGqlFields';
-import { recordIndexCalendarFieldMetadataIdState } from '@/object-record/record-index/states/recordIndexCalendarFieldMetadataIdState';
+import { recordIndexCalendarFieldMetadataIdComponentState } from '@/object-record/record-index/states/recordIndexCalendarFieldMetadataIdComponentState';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { buildGroupByFieldObject } from '@/page-layout/widgets/graph/utils/buildGroupByFieldObject';
 import { useUserTimezone } from '@/ui/input/components/internal/date/hooks/useUserTimezone';
-import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useQuery } from '@apollo/client/react';
 import { useMemo } from 'react';
 import { type Temporal } from 'temporal-polyfill';
@@ -19,6 +20,10 @@ import {
 } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 
+type CalendarGroupByResult = RecordGqlConnectionEdgesRequired & {
+  groupByDimensionValues?: unknown[];
+};
+
 export const useRecordCalendarGroupByRecords = (
   selectedDate: Temporal.PlainDate,
 ) => {
@@ -26,13 +31,13 @@ export const useRecordCalendarGroupByRecords = (
 
   const { userTimezone } = useUserTimezone();
 
-  const recordIndexCalendarFieldMetadataId = useAtomStateValue(
-    recordIndexCalendarFieldMetadataIdState,
+  const recordIndexCalendarFieldMetadataId = useAtomComponentStateValue(
+    recordIndexCalendarFieldMetadataIdComponentState,
   );
 
   const recordGqlFields = useRelevantRecordsGqlFields({
     objectMetadataItem,
-    additionalFieldMetadataId: recordIndexCalendarFieldMetadataId,
+    additionalFieldMetadataIds: [recordIndexCalendarFieldMetadataId],
   });
 
   const { dateRangeFilter } =
@@ -93,13 +98,12 @@ export const useRecordCalendarGroupByRecords = (
       return [];
     }
 
-    const allRecords = groupByResults.flatMap((group: any) =>
+    const allRecords = groupByResults.flatMap((group: CalendarGroupByResult) =>
       getRecordsFromRecordConnection<ObjectRecord>({
         recordConnection: group,
       }),
     );
 
-    // Deduplicate records by ID to prevent duplicate keys in React
     const uniqueRecordsMap = new Map<string, ObjectRecord>();
     allRecords.forEach((record: ObjectRecord) => {
       if (!uniqueRecordsMap.has(record.id)) {
@@ -115,7 +119,8 @@ export const useRecordCalendarGroupByRecords = (
       !isDefined(groupByResults)
         ? []
         : groupByResults.flatMap(
-            (group: any) => group.groupByDimensionValues || [],
+            (group: CalendarGroupByResult) =>
+              group.groupByDimensionValues || [],
           ),
     [groupByResults],
   );

@@ -1,16 +1,25 @@
 import crypto from 'crypto';
 
 import bcrypt from 'bcrypt';
+import gql from 'graphql-tag';
 import request from 'supertest';
-import { base64UrlEncode } from 'twenty-shared/utils';
+import { clearOAuthRateLimits } from 'test/integration/oauth/utils/clear-oauth-rate-limits.util';
+import { makeMetadataApiRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
+import { getAppProviderByClassName } from 'test/integration/utils/get-app-provider-by-class-name.util';
+import { assertIsDefinedOrThrow, base64UrlEncode } from 'twenty-shared/utils';
 import { type DataSource } from 'typeorm';
 
+import { ApplicationRegistrationSourceType } from 'src/engine/core-modules/application/application-registration/enums/application-registration-source-type.enum';
 import { AppTokenType } from 'src/engine/core-modules/app-token/app-token.entity';
+import { type DomainServerConfigService } from 'src/engine/core-modules/domain/domain-server-config/services/domain-server-config.service';
+import { type TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { SEED_APPLE_WORKSPACE_ID } from 'src/engine/workspace-manager/dev-seeder/core/constants/seeder-workspaces.constant';
 import { USER_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/core/utils/seed-users.util';
 
 const TEST_WORKSPACE_ID = SEED_APPLE_WORKSPACE_ID;
 const TEST_USER_ID = USER_DATA_SEED_IDS.JANE;
+const APPLE_WORKSPACE_ORIGIN = 'http://apple.localhost:3001';
+const BARE_FRONTEND_ORIGIN = 'http://localhost:3001';
 
 type TestRegistration = {
   id: string;
@@ -29,9 +38,10 @@ const insertRegistration = async (
   ds: DataSource,
   params: {
     name: string;
-    clientSecretHash: string;
+    clientSecretHash: string | null;
     redirectUris: string[];
     scopes: string[];
+    sourceType?: ApplicationRegistrationSourceType;
   },
 ): Promise<TestRegistration> => {
   const id = crypto.randomUUID();
@@ -40,8 +50,8 @@ const insertRegistration = async (
 
   await ds.query(
     `INSERT INTO core."applicationRegistration"
-      (id, "universalIdentifier", name, "oAuthClientId", "oAuthClientSecretHash", "oAuthRedirectUris", "oAuthScopes", "workspaceId")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      (id, "universalIdentifier", name, "oAuthClientId", "oAuthClientSecretHash", "oAuthRedirectUris", "oAuthScopes", "workspaceId", "sourceType")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       id,
       universalIdentifier,
@@ -51,6 +61,7 @@ const insertRegistration = async (
       params.redirectUris,
       params.scopes,
       TEST_WORKSPACE_ID,
+      params.sourceType ?? ApplicationRegistrationSourceType.LOCAL,
     ],
   );
 
@@ -129,6 +140,8 @@ describe('OAuth (integration)', () => {
   let testClientSecret: string;
   let testApplication: TestApplication;
 
+  let publicRegistration: TestRegistration;
+
   let autoInstallRegistration: TestRegistration;
   let autoInstallClientSecret: string;
 
@@ -137,6 +150,8 @@ describe('OAuth (integration)', () => {
     tokens: string[];
     applications: string[];
   } = { registrations: [], tokens: [], applications: [] };
+
+  beforeEach(clearOAuthRateLimits);
 
   beforeAll(async () => {
     ds = global.testDataSource;
@@ -159,6 +174,22 @@ describe('OAuth (integration)', () => {
       applicationRegistrationId: testRegistration.id,
     });
 
+    publicRegistration = await insertRegistration(ds, {
+      name: 'OAuth Public PKCE Test App',
+      clientSecretHash: null,
+      redirectUris: ['https://example.com/callback'],
+      scopes: ['read', 'write'],
+    });
+    createdEntityIds.registrations.push(publicRegistration.id);
+
+    const publicApplication = await insertApplication(ds, {
+      universalIdentifier: publicRegistration.universalIdentifier,
+      name: publicRegistration.name,
+      workspaceId: TEST_WORKSPACE_ID,
+      applicationRegistrationId: publicRegistration.id,
+    });
+    createdEntityIds.applications.push(publicApplication.id);
+
     autoInstallClientSecret = crypto.randomBytes(32).toString('hex');
     const autoInstallSecretHash = await bcrypt.hash(
       autoInstallClientSecret,
@@ -170,6 +201,7 @@ describe('OAuth (integration)', () => {
       clientSecretHash: autoInstallSecretHash,
       redirectUris: ['https://example.com/callback'],
       scopes: ['api'],
+      sourceType: ApplicationRegistrationSourceType.OAUTH_ONLY,
     });
     createdEntityIds.registrations.push(autoInstallRegistration.id);
   });
@@ -237,6 +269,383 @@ describe('OAuth (integration)', () => {
       expect(res.body.code_challenge_methods_supported).toContain('S256');
       expect(res.body.scopes_supported).toBeDefined();
       expect(res.body.response_types_supported).toContain('code');
+    });
+
+    it('should promise `iss` and serve the authorization endpoint on the issuer, without a query', async () => {
+      const res = await request(baseUrl)
+        .get('/.well-known/oauth-authorization-server')
+        .expect(200);
+
+      expect(res.body.authorization_endpoint).toBe(
+        `${res.body.issuer}/oauth/authorize`,
+      );
+      expect(res.body.authorization_response_iss_parameter_supported).toBe(
+        true,
+      );
+    });
+  });
+
+  describe('Authorization entry point (/oauth/authorize)', () => {
+    const getServerUrl = () =>
+      getAppProviderByClassName<TwentyConfigService>('TwentyConfigService').get(
+        'SERVER_URL',
+      );
+
+    const enterAuthorization = ({
+      host,
+      query,
+    }: {
+      host: string;
+      query: Record<string, string>;
+    }) =>
+      request(baseUrl)
+        .get('/oauth/authorize')
+        .set('Host', host)
+        .query(query)
+        .expect(302);
+
+    it('should send the client to its consent page with the query and the issuer it entered on', async () => {
+      const response = await enterAuthorization({
+        host: new URL(APPLE_WORKSPACE_ORIGIN).host,
+        query: {
+          client_id: 'client-1',
+          redirect_uri: 'https://client.example.com/callback',
+          state: 'state-1',
+          resource: `${APPLE_WORKSPACE_ORIGIN}/mcp`,
+        },
+      });
+
+      const location = new URL(response.headers.location);
+
+      expect(`${location.origin}${location.pathname}`).toBe(
+        `${APPLE_WORKSPACE_ORIGIN}/authorize`,
+      );
+      expect(Object.fromEntries(location.searchParams)).toEqual({
+        client_id: 'client-1',
+        redirect_uri: 'https://client.example.com/callback',
+        state: 'state-1',
+        resource: `${APPLE_WORKSPACE_ORIGIN}/mcp`,
+        iss: APPLE_WORKSPACE_ORIGIN,
+      });
+      expect(response.headers['cache-control']).toBe('no-store');
+    });
+
+    it('should replace an `iss` the client sent with the host it entered on', async () => {
+      const response = await enterAuthorization({
+        host: new URL(APPLE_WORKSPACE_ORIGIN).host,
+        query: { client_id: 'client-1', iss: 'https://attacker.example.com' },
+      });
+
+      expect(
+        new URL(response.headers.location).searchParams.getAll('iss'),
+      ).toEqual([APPLE_WORKSPACE_ORIGIN]);
+    });
+
+    it('should send the API host to the frontend consent page, naming the API host as issuer', async () => {
+      const serverUrl = new URL(getServerUrl());
+      const response = await enterAuthorization({
+        host: serverUrl.host,
+        query: { client_id: 'client-1' },
+      });
+
+      const location = new URL(response.headers.location);
+
+      expect(location.origin).toBe(
+        getAppProviderByClassName<DomainServerConfigService>(
+          'DomainServerConfigService',
+        ).getBaseUrl().origin,
+      );
+      expect(location.pathname).toBe('/authorize');
+      expect(location.searchParams.get('iss')).toBe(serverUrl.origin);
+    });
+  });
+
+  describe('Authorization endpoint (authorizeApp)', () => {
+    const authorizeAppMutation = gql`
+      mutation AuthorizeApp(
+        $clientId: String!
+        $redirectUrl: String!
+        $state: String
+        $issuer: String
+        $resource: String
+      ) {
+        authorizeApp(
+          clientId: $clientId
+          redirectUrl: $redirectUrl
+          state: $state
+          issuer: $issuer
+          resource: $resource
+        ) {
+          redirectUrl
+        }
+      }
+    `;
+
+    it('should return an `iss` matching the advertised issuer alongside code and state', async () => {
+      const state = 'integration-state-123';
+
+      const response = await makeMetadataApiRequest({
+        query: authorizeAppMutation,
+        variables: {
+          clientId: testRegistration.oAuthClientId,
+          redirectUrl: testRegistration.oAuthRedirectUris[0],
+          state,
+        },
+      });
+
+      expect(response.body.errors).toBeUndefined();
+
+      const callbackUrl = new URL(response.body.data.authorizeApp.redirectUrl);
+      const code = callbackUrl.searchParams.get('code');
+
+      const metadata = await request(baseUrl)
+        .get('/.well-known/oauth-authorization-server')
+        .expect(200);
+
+      expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toBe(
+        testRegistration.oAuthRedirectUris[0],
+      );
+      expect(code).toMatch(/^[0-9a-f]+$/);
+      expect(callbackUrl.searchParams.get('iss')).toBe(metadata.body.issuer);
+      expect(callbackUrl.searchParams.get('state')).toBe(state);
+
+      assertIsDefinedOrThrow(code);
+
+      const [issuedToken] = await ds.query(
+        `SELECT id FROM core."appToken" WHERE value = $1`,
+        [crypto.createHash('sha256').update(code).digest('hex')],
+      );
+
+      createdEntityIds.tokens.push(issuedToken.id);
+    });
+
+    it.each([APPLE_WORKSPACE_ORIGIN, BARE_FRONTEND_ORIGIN])(
+      'should return the issuer the client entered on (%s) after the consent page moved to another host',
+      async (entryOrigin) => {
+        const metadata = await request(baseUrl)
+          .get('/.well-known/oauth-authorization-server')
+          .set('Host', new URL(entryOrigin).host)
+          .expect(200);
+
+        const entry = await request(baseUrl)
+          .get(new URL(metadata.body.authorization_endpoint).pathname)
+          .set('Host', new URL(entryOrigin).host)
+          .query({ client_id: testRegistration.oAuthClientId })
+          .expect(302);
+
+        const consentPageIssuer = new URL(
+          entry.headers.location,
+        ).searchParams.get('iss');
+
+        assertIsDefinedOrThrow(consentPageIssuer);
+
+        // makeMetadataApiRequest reaches another host than the one the client entered on, like a custom-domain redirect
+        const response = await makeMetadataApiRequest({
+          query: authorizeAppMutation,
+          variables: {
+            clientId: testRegistration.oAuthClientId,
+            redirectUrl: testRegistration.oAuthRedirectUris[0],
+            issuer: consentPageIssuer,
+          },
+        });
+
+        expect(response.body.errors).toBeUndefined();
+
+        const callbackUrl = new URL(
+          response.body.data.authorizeApp.redirectUrl,
+        );
+        const code = callbackUrl.searchParams.get('code');
+
+        assertIsDefinedOrThrow(code);
+
+        const [issuedToken] = await ds.query(
+          `SELECT id FROM core."appToken" WHERE value = $1`,
+          [crypto.createHash('sha256').update(code).digest('hex')],
+        );
+
+        createdEntityIds.tokens.push(issuedToken.id);
+
+        expect(callbackUrl.searchParams.get('iss')).toBe(metadata.body.issuer);
+      },
+    );
+
+    it('should refuse to name an issuer this server does not publish', async () => {
+      const countAuthorizationCodes = async () =>
+        Number(
+          (
+            await ds.query(
+              `SELECT count(*) FROM core."appToken" WHERE type = $1`,
+              [AppTokenType.AuthorizationCode],
+            )
+          )[0].count,
+        );
+      const authorizationCodesBefore = await countAuthorizationCodes();
+
+      const response = await makeMetadataApiRequest({
+        query: authorizeAppMutation,
+        variables: {
+          clientId: testRegistration.oAuthClientId,
+          redirectUrl: testRegistration.oAuthRedirectUris[0],
+          issuer: 'https://attacker.example.com',
+        },
+      });
+
+      expect(response.body.data).toBeNull();
+      expect(response.body.errors?.[0]?.message).toContain('Unknown issuer');
+      expect(await countAuthorizationCodes()).toBe(authorizationCodesBefore);
+    });
+
+    describe('resource indicator', () => {
+      const authorizeForResource = (resource: string) =>
+        makeMetadataApiRequest({
+          query: authorizeAppMutation,
+          variables: {
+            clientId: testRegistration.oAuthClientId,
+            redirectUrl: testRegistration.oAuthRedirectUris[0],
+            resource,
+          },
+        });
+
+      const exchangeCodeForResource = ({
+        code,
+        resource,
+      }: {
+        code: string;
+        resource: string;
+      }) =>
+        postToken({
+          grant_type: 'authorization_code',
+          code,
+          client_id: testRegistration.oAuthClientId,
+          client_secret: testClientSecret,
+          redirect_uri: testRegistration.oAuthRedirectUris[0],
+          resource,
+        });
+
+      const authorizeForOwnMcpServer = async (): Promise<string> => {
+        const response = await authorizeForResource(`${baseUrl}/mcp`);
+
+        expect(response.body.errors).toBeUndefined();
+
+        const code = new URL(
+          response.body.data.authorizeApp.redirectUrl,
+        ).searchParams.get('code');
+
+        assertIsDefinedOrThrow(code);
+
+        const [issuedToken] = await ds.query(
+          `SELECT id FROM core."appToken" WHERE value = $1`,
+          [crypto.createHash('sha256').update(code).digest('hex')],
+        );
+
+        createdEntityIds.tokens.push(issuedToken.id);
+
+        return code;
+      };
+
+      it('should refuse to authorize a client for a resource this server does not serve', async () => {
+        const response = await authorizeForResource(
+          'https://mcp.attacker.example.com/mcp',
+        );
+
+        expect(response.body.data).toBeNull();
+        expect(response.body.errors?.[0]?.message).toContain(
+          'Unknown resource',
+        );
+      });
+
+      it('should exchange a code for the resource it was authorized for', async () => {
+        const code = await authorizeForOwnMcpServer();
+
+        await exchangeCodeForResource({
+          code,
+          resource: `${baseUrl}/mcp`,
+        }).expect(200);
+      });
+
+      it('should refuse to exchange a code for another resource than it was authorized for', async () => {
+        const code = await authorizeForOwnMcpServer();
+
+        const response = await exchangeCodeForResource({
+          code,
+          resource: baseUrl,
+        }).expect(400);
+
+        expect(response.body.error).toBe('invalid_target');
+      });
+    });
+  });
+
+  describe('Client verification on the consent lookup', () => {
+    const findApplicationRegistrationByClientIdQuery = gql`
+      query FindApplicationRegistrationByClientId($clientId: String!) {
+        findApplicationRegistrationByClientId(clientId: $clientId) {
+          name
+          logoUrl
+          isVerified
+          isClaimingVerifiedClientName
+        }
+      }
+    `;
+
+    const lookUp = async (clientId: string) => {
+      const response = await makeMetadataApiRequest(
+        {
+          query: findApplicationRegistrationByClientIdQuery,
+          variables: { clientId },
+        },
+        null,
+      );
+
+      expect(response.body.errors).toBeUndefined();
+
+      return response.body.data.findApplicationRegistrationByClientId;
+    };
+
+    it('should verify the Twenty CLI', async () => {
+      const metadata = await request(baseUrl)
+        .get('/.well-known/oauth-authorization-server')
+        .expect(200);
+
+      expect(await lookUp(metadata.body.cli_client_id)).toEqual({
+        name: 'Twenty CLI',
+        logoUrl: '/images/oauth-clients/twenty-cli.svg',
+        isVerified: true,
+        isClaimingVerifiedClientName: false,
+      });
+    });
+
+    it('should flag a self-registered client that calls itself the Twenty CLI', async () => {
+      const registration = await request(baseUrl)
+        .post('/oauth/register')
+        .send({
+          client_name: 'Twenty CLI',
+          redirect_uris: ['https://cli.example.com/callback'],
+        })
+        .expect(201);
+
+      const [createdRegistration] = await ds.query(
+        `SELECT id FROM core."applicationRegistration" WHERE "oAuthClientId" = $1`,
+        [registration.body.client_id],
+      );
+
+      createdEntityIds.registrations.push(createdRegistration.id);
+
+      expect(await lookUp(registration.body.client_id)).toEqual({
+        name: 'Twenty CLI',
+        logoUrl: null,
+        isVerified: false,
+        isClaimingVerifiedClientName: true,
+      });
+    });
+
+    it('should neither verify nor flag any other client', async () => {
+      expect(await lookUp(testRegistration.oAuthClientId)).toEqual({
+        name: testRegistration.name,
+        logoUrl: null,
+        isVerified: false,
+        isClaimingVerifiedClientName: false,
+      });
     });
   });
 
@@ -430,13 +839,13 @@ describe('OAuth (integration)', () => {
 
     it('should require either client_secret or code_verifier', async () => {
       const code = await createAuthorizationCode(
-        testRegistration.oAuthClientId,
+        publicRegistration.oAuthClientId,
       );
 
       const res = await postToken({
         grant_type: 'authorization_code',
         code,
-        client_id: testRegistration.oAuthClientId,
+        client_id: publicRegistration.oAuthClientId,
         redirect_uri: 'https://example.com/callback',
       }).expect(400);
 
@@ -479,13 +888,13 @@ describe('OAuth (integration)', () => {
 
     it('should exchange code with valid PKCE verifier', async () => {
       const { code, codeVerifier } = await createAuthCodeWithPkce(
-        testRegistration.oAuthClientId,
+        publicRegistration.oAuthClientId,
       );
 
       const res = await postToken({
         grant_type: 'authorization_code',
         code,
-        client_id: testRegistration.oAuthClientId,
+        client_id: publicRegistration.oAuthClientId,
         code_verifier: codeVerifier,
         redirect_uri: 'https://example.com/callback',
       }).expect(200);
@@ -497,13 +906,13 @@ describe('OAuth (integration)', () => {
 
     it('should reject code with wrong PKCE verifier', async () => {
       const { code } = await createAuthCodeWithPkce(
-        testRegistration.oAuthClientId,
+        publicRegistration.oAuthClientId,
       );
 
       const res = await postToken({
         grant_type: 'authorization_code',
         code,
-        client_id: testRegistration.oAuthClientId,
+        client_id: publicRegistration.oAuthClientId,
         code_verifier: 'wrong-verifier',
         redirect_uri: 'https://example.com/callback',
       }).expect(400);
@@ -513,6 +922,22 @@ describe('OAuth (integration)', () => {
 
     it('should require code_verifier when PKCE was used in authorization', async () => {
       const { code } = await createAuthCodeWithPkce(
+        publicRegistration.oAuthClientId,
+      );
+
+      const res = await postToken({
+        grant_type: 'authorization_code',
+        code,
+        client_id: publicRegistration.oAuthClientId,
+        redirect_uri: 'https://example.com/callback',
+      }).expect(400);
+
+      expect(res.body.error).toBe('invalid_request');
+      expect(res.body.error_description).toContain('code_verifier is required');
+    });
+
+    it('should reject a confidential client that presents only PKCE and no client_secret', async () => {
+      const { code, codeVerifier } = await createAuthCodeWithPkce(
         testRegistration.oAuthClientId,
       );
 
@@ -520,12 +945,11 @@ describe('OAuth (integration)', () => {
         grant_type: 'authorization_code',
         code,
         client_id: testRegistration.oAuthClientId,
-        client_secret: testClientSecret,
+        code_verifier: codeVerifier,
         redirect_uri: 'https://example.com/callback',
-      }).expect(400);
+      }).expect(401);
 
-      expect(res.body.error).toBe('invalid_request');
-      expect(res.body.error_description).toContain('code_verifier is required');
+      expect(res.body.error).toBe('invalid_client');
     });
   });
 
@@ -551,7 +975,7 @@ describe('OAuth (integration)', () => {
       return code;
     };
 
-    it('should auto-install application during authorization code exchange', async () => {
+    it('should create the application of an OAuth-only client during authorization code exchange', async () => {
       const code = await createAutoInstallAuthCode();
 
       const res = await postToken({
@@ -748,7 +1172,6 @@ describe('OAuth (integration)', () => {
 
       createdEntityIds.tokens.push(tokenId);
 
-      // First use succeeds
       await postToken({
         grant_type: 'authorization_code',
         code,
@@ -757,7 +1180,6 @@ describe('OAuth (integration)', () => {
         redirect_uri: 'https://example.com/callback',
       }).expect(200);
 
-      // Second use detects replay
       const res = await postToken({
         grant_type: 'authorization_code',
         code,
@@ -860,6 +1282,531 @@ describe('OAuth (integration)', () => {
         .post('/oauth/introspect')
         .send({ token: 'some-token' })
         .expect(401);
+    });
+  });
+
+  describe('Per-user authorizations', () => {
+    const exchangeForTokens = async ({
+      scope = 'read write',
+      userId = TEST_USER_ID,
+    }: { scope?: string; userId?: string } = {}): Promise<{
+      accessToken: string;
+      refreshToken: string;
+    }> => {
+      const code = crypto.randomBytes(42).toString('hex');
+      const hashedCode = crypto.createHash('sha256').update(code).digest('hex');
+
+      const tokenId = await insertAppToken(ds, {
+        value: hashedCode,
+        type: AppTokenType.AuthorizationCode,
+        userId,
+        workspaceId: TEST_WORKSPACE_ID,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        context: {
+          redirectUri: 'https://example.com/callback',
+          clientId: testRegistration.oAuthClientId,
+          scope,
+        },
+      });
+
+      createdEntityIds.tokens.push(tokenId);
+
+      const res = await postToken({
+        grant_type: 'authorization_code',
+        code,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+        redirect_uri: 'https://example.com/callback',
+      }).expect(200);
+
+      return {
+        accessToken: res.body.access_token,
+        refreshToken: res.body.refresh_token,
+      };
+    };
+
+    const findAuthorization = async () => {
+      const [authorization] = await ds.query(
+        `SELECT "scopes", "lastAuthorizedAt", "revokedAt"
+         FROM core."applicationAuthorization"
+         WHERE "userId" = $1 AND "applicationId" = $2`,
+        [TEST_USER_ID, testApplication.id],
+      );
+
+      return authorization;
+    };
+
+    const deleteAuthorization = () =>
+      ds.query(
+        `DELETE FROM core."applicationAuthorization"
+         WHERE "userId" = $1 AND "applicationId" = $2`,
+        [TEST_USER_ID, testApplication.id],
+      );
+
+    const waitForNextSecond = () =>
+      new Promise((resolve) => setTimeout(resolve, 1100));
+
+    const revokeRefreshToken = (refreshToken: string) =>
+      request(baseUrl)
+        .post('/oauth/revoke')
+        .send({
+          token: refreshToken,
+          client_id: testRegistration.oAuthClientId,
+          client_secret: testClientSecret,
+        })
+        .expect(200);
+
+    // 'read' alone, so the assertion fails if the declared scope is used instead of the granted one.
+    it('should record the authorization with the scopes the user granted', async () => {
+      await exchangeForTokens({ scope: 'read' });
+
+      const authorization = await findAuthorization();
+
+      expect(authorization).toBeDefined();
+      expect(authorization.scopes).toEqual(['read']);
+      expect(authorization.revokedAt).toBeNull();
+    });
+
+    it('should stop the refresh token being redeemed once the authorization is revoked', async () => {
+      const { refreshToken } = await exchangeForTokens();
+
+      await revokeRefreshToken(refreshToken);
+
+      expect((await findAuthorization()).revokedAt).not.toBeNull();
+
+      const res = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(400);
+
+      expect(res.body.error).toBe('invalid_grant');
+    });
+
+    it('should let the user authorize again after revoking, without reviving the revoked refresh token', async () => {
+      const { refreshToken: revokedRefreshToken } = await exchangeForTokens();
+
+      await revokeRefreshToken(revokedRefreshToken);
+      await waitForNextSecond();
+
+      const { refreshToken } = await exchangeForTokens();
+
+      expect((await findAuthorization()).revokedAt).toBeNull();
+
+      await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(200);
+
+      const revokedRefresh = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: revokedRefreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(400);
+
+      expect(revokedRefresh.body.error).toBe('invalid_grant');
+    });
+
+    it('should keep an earlier refresh token working when the user authorizes again without revoking', async () => {
+      const { refreshToken: earlierRefreshToken } = await exchangeForTokens();
+      const earlierAuthorization = await findAuthorization();
+
+      await waitForNextSecond();
+
+      const { refreshToken } = await exchangeForTokens({ scope: 'read' });
+
+      const authorization = await findAuthorization();
+
+      expect(authorization.scopes).toEqual(['read']);
+      expect(authorization.lastAuthorizedAt).toEqual(
+        earlierAuthorization.lastAuthorizedAt,
+      );
+
+      for (const token of [earlierRefreshToken, refreshToken]) {
+        await postToken({
+          grant_type: 'refresh_token',
+          refresh_token: token,
+          client_id: testRegistration.oAuthClientId,
+          client_secret: testClientSecret,
+        }).expect(200);
+      }
+    });
+
+    // Deleting the row recreates the state of tokens minted before this table existed.
+    it('should backfill a refresh token that predates the authorization record without inventing a consent', async () => {
+      const { refreshToken } = await exchangeForTokens({ scope: 'read write' });
+
+      await deleteAuthorization();
+
+      await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(200);
+
+      const authorization = await findAuthorization();
+
+      expect(authorization).toBeDefined();
+      expect(authorization.scopes).toBeNull();
+      expect(authorization.lastAuthorizedAt).toBeNull();
+      expect(authorization.revokedAt).toBeNull();
+    });
+
+    it('should keep a refresh token predating the authorization record revoked', async () => {
+      const { refreshToken } = await exchangeForTokens();
+
+      await deleteAuthorization();
+
+      await revokeRefreshToken(refreshToken);
+
+      const res = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(400);
+
+      expect(res.body.error).toBe('invalid_grant');
+    });
+
+    const LIST_AUTHORIZATIONS_OPERATION = {
+      query: gql`
+        query CurrentUserApplicationAuthorizations {
+          currentUserApplicationAuthorizations {
+            id
+            applicationId
+            applicationName
+            scopes
+          }
+        }
+      `,
+    };
+
+    const revokeAuthorizationOperation = (
+      applicationAuthorizationId: string,
+    ) => ({
+      query: gql`
+        mutation RevokeApplicationAuthorization(
+          $applicationAuthorizationId: UUID!
+        ) {
+          revokeApplicationAuthorization(
+            applicationAuthorizationId: $applicationAuthorizationId
+          )
+        }
+      `,
+      variables: { applicationAuthorizationId },
+    });
+
+    const findListedAuthorization = async (
+      token = APPLE_JANE_ADMIN_ACCESS_TOKEN,
+    ) => {
+      const res = await makeMetadataApiRequest(
+        LIST_AUTHORIZATIONS_OPERATION,
+        token,
+      );
+
+      expect(res.body.errors).toBeUndefined();
+
+      return res.body.data.currentUserApplicationAuthorizations.find(
+        (authorization: { applicationId: string }) =>
+          authorization.applicationId === testApplication.id,
+      );
+    };
+
+    const revokeListedAuthorization = (
+      applicationAuthorizationId: string,
+      token: string,
+    ) =>
+      makeMetadataApiRequest(
+        revokeAuthorizationOperation(applicationAuthorizationId),
+        token,
+      );
+
+    it('should list the authorization to the user who granted it', async () => {
+      await exchangeForTokens({ scope: 'read' });
+
+      const authorization = await findListedAuthorization();
+
+      expect(authorization).toBeDefined();
+      expect(authorization.applicationName).toBe(testRegistration.name);
+      expect(authorization.scopes).toEqual(['read']);
+    });
+
+    it('should stop the refresh token being redeemed when revoked from the list', async () => {
+      const { refreshToken } = await exchangeForTokens();
+
+      const { id } = await findListedAuthorization();
+
+      const revokeResponse = await revokeListedAuthorization(
+        id,
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(revokeResponse.body.errors).toBeUndefined();
+      expect(revokeResponse.body.data.revokeApplicationAuthorization).toBe(
+        true,
+      );
+
+      const res = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(400);
+
+      expect(res.body.error).toBe('invalid_grant');
+      expect(await findListedAuthorization()).toBeUndefined();
+    });
+
+    it('should stop the access token being accepted when revoked from the list', async () => {
+      const { accessToken } = await exchangeForTokens();
+
+      const requestWithAccessToken = () =>
+        request(baseUrl)
+          .get('/rest/people?limit=1')
+          .set('Authorization', `Bearer ${accessToken}`);
+
+      const introspectAccessToken = () =>
+        request(baseUrl).post('/oauth/introspect').send({
+          token: accessToken,
+          client_id: testRegistration.oAuthClientId,
+          client_secret: testClientSecret,
+        });
+
+      // The test application has no role, so an accepted token is forbidden rather than served
+      await requestWithAccessToken().expect(403);
+      expect((await introspectAccessToken()).body.active).toBe(true);
+
+      const { id } = await findListedAuthorization();
+
+      await revokeListedAuthorization(id, APPLE_JANE_ADMIN_ACCESS_TOKEN);
+
+      await requestWithAccessToken().expect(401);
+      expect((await introspectAccessToken()).body.active).toBe(false);
+    });
+
+    it('should report a repeated revocation as a no-op', async () => {
+      await exchangeForTokens();
+
+      const { id } = await findListedAuthorization();
+
+      const firstRevoke = await revokeListedAuthorization(
+        id,
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(firstRevoke.body.data.revokeApplicationAuthorization).toBe(true);
+
+      const secondRevoke = await revokeListedAuthorization(
+        id,
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(secondRevoke.body.data.revokeApplicationAuthorization).toBe(false);
+    });
+
+    const LIST_WORKSPACE_AUTHORIZATIONS_OPERATION = {
+      query: gql`
+        query WorkspaceApplicationAuthorizations {
+          workspaceApplicationAuthorizations {
+            id
+            applicationId
+            userId
+            marketplaceAppUniversalIdentifier
+          }
+        }
+      `,
+    };
+
+    const revokeWorkspaceAuthorizationOperation = (
+      applicationAuthorizationId: string,
+    ) => ({
+      query: gql`
+        mutation RevokeWorkspaceApplicationAuthorization(
+          $applicationAuthorizationId: UUID!
+        ) {
+          revokeWorkspaceApplicationAuthorization(
+            applicationAuthorizationId: $applicationAuthorizationId
+          )
+        }
+      `,
+      variables: { applicationAuthorizationId },
+    });
+
+    const OTHER_MEMBER_USER_ID = USER_DATA_SEED_IDS.JONY;
+
+    const findOtherMemberAuthorization = async () => {
+      const response = await makeMetadataApiRequest(
+        LIST_WORKSPACE_AUTHORIZATIONS_OPERATION,
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(response.body.errors).toBeUndefined();
+
+      return response.body.data.workspaceApplicationAuthorizations.find(
+        (authorization: { applicationId: string; userId: string }) =>
+          authorization.applicationId === testApplication.id &&
+          authorization.userId === OTHER_MEMBER_USER_ID,
+      );
+    };
+
+    afterEach(() =>
+      ds.query(
+        `DELETE FROM core."applicationAuthorization"
+         WHERE "userId" = $1 AND "applicationId" = $2`,
+        [OTHER_MEMBER_USER_ID, testApplication.id],
+      ),
+    );
+
+    it('should list another member authorization to a user who manages applications', async () => {
+      await exchangeForTokens({ userId: OTHER_MEMBER_USER_ID });
+
+      expect(await findOtherMemberAuthorization()).toEqual({
+        id: expect.any(String),
+        applicationId: testApplication.id,
+        userId: OTHER_MEMBER_USER_ID,
+        marketplaceAppUniversalIdentifier: null,
+      });
+      expect(await findListedAuthorization()).toBeUndefined();
+    });
+
+    it('should list only the requested application when filtered', async () => {
+      await exchangeForTokens({ userId: OTHER_MEMBER_USER_ID });
+
+      const filtered = await makeMetadataApiRequest(
+        {
+          query: gql`
+            query WorkspaceApplicationAuthorizations($applicationId: UUID) {
+              workspaceApplicationAuthorizations(
+                applicationId: $applicationId
+              ) {
+                applicationId
+                userId
+              }
+            }
+          `,
+          variables: { applicationId: testApplication.id },
+        },
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(filtered.body.errors).toBeUndefined();
+      expect(filtered.body.data.workspaceApplicationAuthorizations).toEqual([
+        { applicationId: testApplication.id, userId: OTHER_MEMBER_USER_ID },
+      ]);
+    });
+
+    it('should count the active authorizations of each application', async () => {
+      const countConnectedMembers = async () => {
+        const response = await makeMetadataApiRequest(
+          {
+            query: gql`
+              query WorkspaceApplicationConnectedMemberCounts {
+                workspaceApplicationConnectedMemberCounts {
+                  applicationId
+                  connectedMemberCount
+                }
+              }
+            `,
+          },
+          APPLE_JANE_ADMIN_ACCESS_TOKEN,
+        );
+
+        expect(response.body.errors).toBeUndefined();
+
+        return response.body.data.workspaceApplicationConnectedMemberCounts.find(
+          ({ applicationId }: { applicationId: string }) =>
+            applicationId === testApplication.id,
+        )?.connectedMemberCount;
+      };
+
+      await exchangeForTokens({ userId: OTHER_MEMBER_USER_ID });
+      await exchangeForTokens();
+
+      expect(await countConnectedMembers()).toBe(2);
+
+      const { id } = await findOtherMemberAuthorization();
+
+      await makeMetadataApiRequest(
+        revokeWorkspaceAuthorizationOperation(id),
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(await countConnectedMembers()).toBe(1);
+    });
+
+    it('should let a user who manages applications revoke another member authorization', async () => {
+      const { refreshToken } = await exchangeForTokens({
+        userId: OTHER_MEMBER_USER_ID,
+      });
+
+      const { id } = await findOtherMemberAuthorization();
+
+      const revokeResponse = await makeMetadataApiRequest(
+        revokeWorkspaceAuthorizationOperation(id),
+        APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      );
+
+      expect(revokeResponse.body.errors).toBeUndefined();
+      expect(
+        revokeResponse.body.data.revokeWorkspaceApplicationAuthorization,
+      ).toBe(true);
+
+      const tokenResponse = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: testRegistration.oAuthClientId,
+        client_secret: testClientSecret,
+      }).expect(400);
+
+      expect(tokenResponse.body.error).toBe('invalid_grant');
+      expect(await findOtherMemberAuthorization()).toBeUndefined();
+    });
+
+    it('should refuse the workspace list and revoke to a member who does not manage applications', async () => {
+      await exchangeForTokens();
+
+      const { id } = await findListedAuthorization();
+
+      const listResponse = await makeMetadataApiRequest(
+        LIST_WORKSPACE_AUTHORIZATIONS_OPERATION,
+        APPLE_JONY_MEMBER_ACCESS_TOKEN,
+      );
+
+      expect(listResponse.body.errors).toBeDefined();
+
+      const revokeResponse = await makeMetadataApiRequest(
+        revokeWorkspaceAuthorizationOperation(id),
+        APPLE_JONY_MEMBER_ACCESS_TOKEN,
+      );
+
+      expect(revokeResponse.body.errors).toBeDefined();
+      expect(await findListedAuthorization()).toBeDefined();
+    });
+
+    it('should not let another user see or revoke the authorization', async () => {
+      await exchangeForTokens();
+
+      const { id } = await findListedAuthorization();
+
+      expect(
+        await findListedAuthorization(APPLE_JONY_MEMBER_ACCESS_TOKEN),
+      ).toBeUndefined();
+
+      const revokeResponse = await revokeListedAuthorization(
+        id,
+        APPLE_JONY_MEMBER_ACCESS_TOKEN,
+      );
+
+      expect(revokeResponse.body.data.revokeApplicationAuthorization).toBe(
+        false,
+      );
+      expect((await findAuthorization()).revokedAt).toBeNull();
     });
   });
 });

@@ -5,8 +5,11 @@ import { SidePanelPages } from 'twenty-shared/types';
 import { type IconComponent, IconArrowBackUp, IconMail } from 'twenty-ui/icon';
 import { v4 } from 'uuid';
 
+import { type EmailComposerContextRecord } from '@/activities/emails/recipients/types/EmailComposerContextRecord';
 import { useSidePanelMenu } from '@/side-panel/hooks/useSidePanelMenu';
 import { composeEmailConnectedAccountIdComponentState } from '@/side-panel/pages/compose-email/states/composeEmailConnectedAccountIdComponentState';
+import { composeEmailContextRecordComponentState } from '@/side-panel/pages/compose-email/states/composeEmailContextRecordComponentState';
+import { composeEmailDefaultBodyComponentState } from '@/side-panel/pages/compose-email/states/composeEmailDefaultBodyComponentState';
 import { composeEmailDefaultInReplyToComponentState } from '@/side-panel/pages/compose-email/states/composeEmailDefaultInReplyToComponentState';
 import { composeEmailDefaultSubjectComponentState } from '@/side-panel/pages/compose-email/states/composeEmailDefaultSubjectComponentState';
 import { composeEmailDefaultToComponentState } from '@/side-panel/pages/compose-email/states/composeEmailDefaultToComponentState';
@@ -17,7 +20,9 @@ type OpenComposeEmailParams = {
   connectedAccountId: string;
   defaultTo?: string;
   defaultSubject?: string;
+  defaultBody?: string;
   defaultInReplyTo?: string;
+  contextRecord?: EmailComposerContextRecord;
   pageTitle?: string;
   pageIcon?: IconComponent;
 };
@@ -54,10 +59,24 @@ export const useOpenComposeEmailInSidePanel = () => {
       );
 
       store.set(
+        composeEmailDefaultBodyComponentState.atomFamily({
+          instanceId: pageId,
+        }),
+        params.defaultBody ?? '',
+      );
+
+      store.set(
         composeEmailDefaultInReplyToComponentState.atomFamily({
           instanceId: pageId,
         }),
         params.defaultInReplyTo ?? '',
+      );
+
+      store.set(
+        composeEmailContextRecordComponentState.atomFamily({
+          instanceId: pageId,
+        }),
+        params.contextRecord ?? null,
       );
 
       navigateSidePanelMenu({

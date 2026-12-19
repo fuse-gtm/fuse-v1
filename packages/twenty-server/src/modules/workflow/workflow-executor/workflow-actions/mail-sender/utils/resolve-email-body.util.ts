@@ -1,25 +1,35 @@
-import type { JSONContent } from '@tiptap/core';
-
 import {
-  isDefined,
+  type EmailDocument,
+  getEmailDocumentMode,
+  isEmailDocumentShape,
   parseJson,
-  resolveRichTextVariables,
 } from 'twenty-shared/utils';
 
-import { renderRichTextToHtml } from 'src/engine/core-modules/tool/tools/email-tool/utils/render-rich-text-to-html.util';
+import { resolveEmailDocumentBindings } from 'src/engine/core-modules/email/utils/resolve-email-document-bindings.util';
+import { parseEmailDocumentOrThrow } from 'src/engine/core-modules/tool/tools/email-tool/utils/parse-email-document-or-throw.util';
+import { resolveWorkflowEmailTemplateString } from 'src/modules/workflow/workflow-executor/workflow-actions/mail-sender/utils/resolve-workflow-email-template-string.util';
 
-export const resolveEmailBody = async (
-  body: string,
-  context: Record<string, unknown>,
-): Promise<string> => {
-  const bodyWithResolvedVariables = resolveRichTextVariables(body, context);
-  const tipTapDocument = isDefined(bodyWithResolvedVariables)
-    ? parseJson<JSONContent>(bodyWithResolvedVariables)
-    : null;
+// A whole-body variable may itself hold a serialized email document
+export const resolveEmailBody = ({
+  body,
+  context,
+}: {
+  body: string;
+  context: Record<string, unknown>;
+}): EmailDocument => {
+  const documentWithVariableValues = resolveEmailDocumentBindings(
+    parseEmailDocumentOrThrow(parseJson<unknown>(body)),
+    (value, stringContext) =>
+      resolveWorkflowEmailTemplateString(value, context, {
+        escapeValues: stringContext === 'html',
+      }),
+  );
 
-  if (isDefined(tipTapDocument) && tipTapDocument.type === 'doc') {
-    return renderRichTextToHtml(tipTapDocument);
-  }
+  const mode = getEmailDocumentMode(documentWithVariableValues);
+  const documentFromVariableValue =
+    mode.type === 'html' ? parseJson<unknown>(mode.html) : undefined;
 
-  return bodyWithResolvedVariables ?? body;
+  return isEmailDocumentShape(documentFromVariableValue)
+    ? parseEmailDocumentOrThrow(documentFromVariableValue)
+    : documentWithVariableValues;
 };

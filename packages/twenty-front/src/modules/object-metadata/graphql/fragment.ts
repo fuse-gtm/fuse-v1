@@ -14,6 +14,7 @@ export const OBJECT_METADATA_FRAGMENT = gql`
     isRemote
     isActive
     isSystem
+    isAuditLogged
     isUIEditable
     isUICreatable
     createdAt
@@ -24,7 +25,17 @@ export const OBJECT_METADATA_FRAGMENT = gql`
     shortcut
     isLabelSyncedWithName
     isSearchable
+    openRecordIn
     duplicateCriteria
+    disabledObjectPermissionActions
+    searchFieldMetadataList {
+      id
+      fieldMetadataId
+      tsVectorFieldMetadataId
+      position
+      createdAt
+      updatedAt
+    }
     indexMetadataList {
       id
       createdAt
@@ -33,7 +44,8 @@ export const OBJECT_METADATA_FRAGMENT = gql`
       indexWhereClause
       indexType
       isUnique
-      isCustom
+      applicationId
+      isSystemSideEffect
       indexFieldMetadataList {
         id
         fieldMetadataId
@@ -54,13 +66,16 @@ export const OBJECT_METADATA_FRAGMENT = gql`
       isActive
       isSystem
       isUIEditable
+      isSystemSideEffect
       isNullable
       isUnique
+      isSearchable
       createdAt
       updatedAt
       defaultValue
       options
       settings
+      formula
       isLabelSyncedWithName
       morphId
       applicationId

@@ -1,11 +1,18 @@
 import { Injectable } from '@nestjs/common';
 
 import chunk from 'lodash.chunk';
+import { STANDARD_OBJECTS } from 'twenty-shared/metadata';
 import { ObjectRecord } from 'twenty-shared/types';
-import { capitalize } from 'twenty-shared/utils';
+import { capitalize, isDefined } from 'twenty-shared/utils';
+import { type EntityManager } from 'typeorm';
 
 import { ObjectMetadataService } from 'src/engine/metadata-modules/object-metadata/object-metadata.service';
-import { type WorkspaceEntityManager } from 'src/engine/twenty-orm/entity-manager/workspace-entity-manager';
+import { TimelineActivityTypeCacheService } from 'src/modules/timeline/services/timeline-activity-type-cache.service';
+import {
+  type ResolveTimelineActivityTypeArgs,
+  type ResolvedTimelineActivityType,
+} from 'src/modules/timeline/utils/resolve-timeline-activity-type.util';
+import { TimelineException } from 'src/modules/timeline/exceptions/timeline.exception';
 import { CALENDAR_EVENT_DATA_SEEDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/calendar-event-data-seeds.constant';
 import {
   CalendarEventParticipantDataSeed,
@@ -32,10 +39,14 @@ import { buildTimelineActivityRelatedMorphFieldMetadataName } from 'src/modules/
 
 type RecordSeedWithId = Pick<ObjectRecord, 'id'> & Record<string, unknown>;
 
+type RequiredTimelineActivityTypeResolver = (
+  args: ResolveTimelineActivityTypeArgs,
+) => ResolvedTimelineActivityType;
+
 type TimelineActivitySeedData = Pick<
   TimelineActivityWorkspaceEntity,
   | 'id'
-  | 'name'
+  | 'timelineActivityTypeId'
   | 'linkedRecordCachedName'
   | 'linkedRecordId'
   | 'linkedObjectMetadataId'
@@ -46,10 +57,12 @@ type TimelineActivitySeedData = Pick<
   | 'targetCompanyId'
   | 'targetOpportunityId'
 > & {
-  properties: string; // JSON stringified for raw insertion
-  createdAt: string; // ISO string for raw insertion
-  updatedAt: string; // ISO string for raw insertion
-  happensAt: string; // ISO string for raw insertion
+  // serialized (JSON or ISO strings) for raw insertion
+  timelineActivityTypeSnapshot: string;
+  properties: string;
+  createdAt: string;
+  updatedAt: string;
+  happensAt: string;
 };
 
 type ActivityTargetInfo = {
@@ -61,6 +74,7 @@ type CreateTimelineActivityParams = {
   entityType: string;
   recordSeed: RecordSeedWithId;
   index: number;
+  resolveTimelineActivityTypeId: RequiredTimelineActivityTypeResolver;
 };
 
 type CreateLinkedActivityParams = {
@@ -70,6 +84,7 @@ type CreateLinkedActivityParams = {
   activityIndex: number;
   linkedObjectMetadataId: string;
   targetInfo: ActivityTargetInfo;
+  resolveTimelineActivityTypeId: RequiredTimelineActivityTypeResolver;
 };
 
 type EntityConfig = {
@@ -109,33 +124,43 @@ export class TimelineActivitySeederService {
     'message',
   ]);
 
-  constructor(private readonly objectMetadataService: ObjectMetadataService) {}
-
-  private getLinkedActivityName(activityType: string): string {
-    // Notes and tasks use the legacy format: linked-{type}.created
-    if (activityType === 'note' || activityType === 'task') {
-      return `linked-${activityType}.created`;
-    }
-
-    // Calendar events and messages use the new format: {type}.linked
-    return `${activityType}.linked`;
-  }
+  constructor(
+    private readonly objectMetadataService: ObjectMetadataService,
+    private readonly timelineActivityTypeCacheService: TimelineActivityTypeCacheService,
+  ) {}
 
   async seedTimelineActivities({
     entityManager,
     schemaName,
     workspaceId,
   }: {
-    entityManager: WorkspaceEntityManager;
+    entityManager: EntityManager;
     schemaName: string;
     workspaceId: string;
   }) {
-    // Get workspace-specific participant data
-    const calendarEventParticipants =
-      getCalendarEventParticipantDataSeeds(workspaceId);
-    const messageParticipants = getMessageParticipantDataSeeds(workspaceId);
+    const calendarEventParticipants = getCalendarEventParticipantDataSeeds({
+      workspaceId,
+    });
+    const messageParticipants = getMessageParticipantDataSeeds({ workspaceId });
     const timelineActivities: TimelineActivitySeedData[] = [];
     const metadataIds = await this.getObjectMetadataIds(workspaceId);
+    const resolveTimelineActivityType =
+      await this.timelineActivityTypeCacheService.getTimelineActivityTypeResolver(
+        workspaceId,
+      );
+    const resolveRequiredTimelineActivityType = (
+      args: ResolveTimelineActivityTypeArgs,
+    ) => {
+      const timelineActivityType = resolveTimelineActivityType(args);
+
+      if (!isDefined(timelineActivityType)) {
+        throw new TimelineException(
+          `Timeline activity type ${args.action} is required to seed workspace ${workspaceId}`,
+        );
+      }
+
+      return timelineActivityType;
+    };
     let activityIndex = 0;
 
     const entityConfigs: EntityConfig[] = [
@@ -146,7 +171,6 @@ export class TimelineActivitySeederService {
       { type: 'opportunity', seeds: OPPORTUNITY_DATA_SEEDS },
     ];
 
-    // Calendar events and messages only appear as linked activities
     const linkableConfigs: EntityConfig[] = [
       { type: 'calendarEvent', seeds: CALENDAR_EVENT_DATA_SEEDS },
       { type: 'message', seeds: MESSAGE_DATA_SEEDS },
@@ -158,6 +182,7 @@ export class TimelineActivitySeederService {
           entityType: type,
           recordSeed: seed,
           index,
+          resolveTimelineActivityTypeId: resolveRequiredTimelineActivityType,
         });
 
         timelineActivities.push(activity);
@@ -179,6 +204,7 @@ export class TimelineActivitySeederService {
           linkedObjectMetadataId,
           calendarEventParticipants,
           messageParticipants,
+          resolveTimelineActivityTypeId: resolveRequiredTimelineActivityType,
         });
 
         timelineActivities.push(...linkedActivities);
@@ -186,7 +212,6 @@ export class TimelineActivitySeederService {
       });
     });
 
-    // Create only linked activities for calendar events and messages
     linkableConfigs.forEach(({ type, seeds }) => {
       seeds.forEach((seed, index) => {
         const linkedObjectMetadataId = this.getLinkedObjectMetadataId(
@@ -201,6 +226,7 @@ export class TimelineActivitySeederService {
           linkedObjectMetadataId,
           calendarEventParticipants,
           messageParticipants,
+          resolveTimelineActivityTypeId: resolveRequiredTimelineActivityType,
         });
 
         timelineActivities.push(...linkedActivities);
@@ -230,7 +256,7 @@ export class TimelineActivitySeederService {
   }
 
   private async insertTimelineActivities(
-    entityManager: WorkspaceEntityManager,
+    entityManager: EntityManager,
     schemaName: string,
     timelineActivities: TimelineActivitySeedData[],
   ) {
@@ -243,13 +269,12 @@ export class TimelineActivitySeederService {
 
     for (const batch of timelineActivityBatches) {
       await entityManager
-        .createQueryBuilder(undefined, undefined, undefined, {
-          shouldBypassPermissionChecks: true,
-        })
+        .createQueryBuilder()
         .insert()
         .into(`${schemaName}.timelineActivity`, [
           'id',
-          'name',
+          'timelineActivityTypeId',
+          'timelineActivityTypeSnapshot',
           'properties',
           'linkedRecordCachedName',
           'linkedRecordId',
@@ -274,6 +299,7 @@ export class TimelineActivitySeederService {
     entityType,
     recordSeed,
     index,
+    resolveTimelineActivityTypeId,
   }: CreateTimelineActivityParams): TimelineActivitySeedData {
     const timelineActivityId = this.generateTimelineActivityId(
       entityType,
@@ -282,9 +308,15 @@ export class TimelineActivitySeederService {
     const creationDate = new Date().toISOString();
     const recordId = recordSeed.id;
 
+    const timelineActivityType = resolveTimelineActivityTypeId({
+      action: 'created',
+    });
     const timelineActivity: TimelineActivitySeedData = {
       id: timelineActivityId,
-      name: `${entityType}.created`,
+      timelineActivityTypeId: timelineActivityType.id,
+      timelineActivityTypeSnapshot: JSON.stringify(
+        timelineActivityType.snapshot,
+      ),
       properties: JSON.stringify({
         after: this.getEventAfterRecordProperties(entityType, recordSeed),
       }),
@@ -302,7 +334,6 @@ export class TimelineActivitySeederService {
       happensAt: creationDate,
     };
 
-    // Set the appropriate target entity ID for entities that have target columns
     const entitiesWithTargetColumns = new Set([
       'note',
       'task',
@@ -314,8 +345,7 @@ export class TimelineActivitySeederService {
     if (entitiesWithTargetColumns.has(entityType)) {
       const targetIdKey = `${buildTimelineActivityRelatedMorphFieldMetadataName(entityType)}Id`;
 
-      // @ts-expect-error - This is okay for morph
-      timelineActivity[targetIdKey] = recordId;
+      return { ...timelineActivity, [targetIdKey]: recordId };
     }
 
     return timelineActivity;
@@ -400,6 +430,7 @@ export class TimelineActivitySeederService {
     linkedObjectMetadataId,
     calendarEventParticipants,
     messageParticipants,
+    resolveTimelineActivityTypeId,
   }: {
     activityType: 'note' | 'task' | 'calendarEvent' | 'message';
     recordSeed: RecordSeedWithId;
@@ -408,6 +439,7 @@ export class TimelineActivitySeederService {
     linkedObjectMetadataId: string;
     calendarEventParticipants: CalendarEventParticipantDataSeed[];
     messageParticipants: MessageParticipantDataSeed[];
+    resolveTimelineActivityTypeId: RequiredTimelineActivityTypeResolver;
   }): TimelineActivitySeedData[] {
     const targetInfos = this.getActivityTargetInfos(
       activityType,
@@ -428,6 +460,7 @@ export class TimelineActivitySeederService {
         activityIndex: activityIndex + targetIndex,
         linkedObjectMetadataId,
         targetInfo,
+        resolveTimelineActivityTypeId,
       }),
     );
   }
@@ -569,6 +602,7 @@ export class TimelineActivitySeederService {
     activityIndex,
     linkedObjectMetadataId,
     targetInfo,
+    resolveTimelineActivityTypeId,
   }: CreateLinkedActivityParams): TimelineActivitySeedData {
     const linkedActivityId = this.generateLinkedTimelineActivityId(
       activityType,
@@ -579,9 +613,17 @@ export class TimelineActivitySeederService {
     const { linkedRecordCachedName, linkedProperties } =
       this.getLinkedRecordData(activityType, recordSeed, index);
 
+    const timelineActivityType = resolveTimelineActivityTypeId({
+      action: 'linked',
+      objectUniversalIdentifier:
+        STANDARD_OBJECTS[activityType].universalIdentifier,
+    });
     const linkedActivity: TimelineActivitySeedData = {
       id: linkedActivityId,
-      name: this.getLinkedActivityName(activityType),
+      timelineActivityTypeId: timelineActivityType.id,
+      timelineActivityTypeSnapshot: JSON.stringify(
+        timelineActivityType.snapshot,
+      ),
       properties: JSON.stringify({ after: linkedProperties }),
       linkedRecordCachedName,
       linkedRecordId: recordSeed.id,
@@ -597,23 +639,25 @@ export class TimelineActivitySeederService {
       happensAt: creationDate,
     };
 
-    // Set target ID (person, company, or opportunity)
     const targetIdKey = `target${capitalize(targetInfo.targetType)}Id`;
 
-    // @ts-expect-error - This is okay for morph
-    linkedActivity[targetIdKey] = targetInfo.targetId;
+    const linkedActivityWithTarget: TimelineActivitySeedData = {
+      ...linkedActivity,
+      [targetIdKey]: targetInfo.targetId,
+    };
 
-    // Only set target activity ID for entities that have corresponding columns
     const entitiesWithTargetColumns = new Set(['note', 'task']);
 
     if (entitiesWithTargetColumns.has(activityType)) {
       const targetActivityIdKey = `target${capitalize(activityType)}Id`;
 
-      // @ts-expect-error - This is okay for morph
-      linkedActivity[targetActivityIdKey] = recordSeed.id;
+      return {
+        ...linkedActivityWithTarget,
+        [targetActivityIdKey]: recordSeed.id,
+      };
     }
 
-    return linkedActivity;
+    return linkedActivityWithTarget;
   }
 
   private getLinkedRecordData(
@@ -679,7 +723,6 @@ export class TimelineActivitySeederService {
       this.ENTITY_CODES[type as keyof typeof this.ENTITY_CODES] || '0000';
     const targetCode =
       this.TARGET_CODES[targetType as keyof typeof this.TARGET_CODES] || '0000';
-    // Ensure the last segment is exactly 12 hex characters
     const indexHex = (index % 0xffffffff).toString(16).padStart(8, '0');
 
     return `${prefix}-${entityCode}-${targetCode}-8001-${indexHex}0001`;

@@ -1,28 +1,28 @@
+import { InjectAgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/inject-agent-history-repository.decorator';
+import { AgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/agent-history-repository';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 import { Repository } from 'typeorm';
 
 import { type AdminChatMessageDTO } from 'src/engine/core-modules/admin-panel/dtos/admin-chat-message.dto';
 import { type AdminWorkspaceChatThreadDTO } from 'src/engine/core-modules/admin-panel/dtos/admin-workspace-chat-thread.dto';
 import { UserInputError } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
-import { AgentMessageEntity } from 'src/engine/metadata-modules/ai/ai-agent-execution/entities/agent-message.entity';
-import { AgentChatThreadEntity } from 'src/engine/metadata-modules/ai/ai-chat/entities/agent-chat-thread.entity';
-import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
-import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
+import { InboxMessageRole } from 'src/engine/metadata-modules/ai/ai-history/enums/inbox-message-role.enum';
+import { InboxMessageWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-message.workspace-entity';
+import { InboxThreadWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-thread.workspace-entity';
+
 @Injectable()
 export class AdminPanelChatService {
   constructor(
     @InjectRepository(WorkspaceEntity)
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
-    // Thread lookup is by id alone; the admin does not know the workspaceId
-    // upfront. assertWorkspaceAllowsImpersonation gates every other read.
-    // eslint-disable-next-line twenty/prefer-workspace-scoped-repository
-    @InjectRepository(AgentChatThreadEntity)
-    private readonly agentChatThreadRepository: Repository<AgentChatThreadEntity>,
-    @InjectWorkspaceScopedRepository(AgentMessageEntity)
-    private readonly agentMessageRepository: WorkspaceScopedRepository<AgentMessageEntity>,
+    @InjectAgentHistoryRepository('inboxThread')
+    private readonly inboxThreadRepository: AgentHistoryRepository<InboxThreadWorkspaceEntity>,
+    @InjectAgentHistoryRepository('inboxMessage')
+    private readonly inboxMessageRepository: AgentHistoryRepository<InboxMessageWorkspaceEntity>,
   ) {}
 
   private async assertWorkspaceAllowsImpersonation(
@@ -33,7 +33,7 @@ export class AdminPanelChatService {
       select: { id: true, allowImpersonation: true },
     });
 
-    if (!workspace) {
+    if (!isDefined(workspace)) {
       throw new UserInputError('Workspace not found');
     }
 
@@ -47,10 +47,14 @@ export class AdminPanelChatService {
   ): Promise<AdminWorkspaceChatThreadDTO[]> {
     await this.assertWorkspaceAllowsImpersonation(workspaceId);
 
-    const threads = await this.agentChatThreadRepository.find({
-      where: { workspaceId },
+    const threads = await this.inboxThreadRepository.find(workspaceId, {
       order: { updatedAt: 'DESC' },
       take: 100,
+    });
+
+    const messageCountByThreadId = await this.getMessageCountByThreadId({
+      workspaceId,
+      threadIds: threads.map((thread) => thread.id),
     });
 
     return threads.map((thread) => ({
@@ -59,33 +63,62 @@ export class AdminPanelChatService {
       totalInputTokens: thread.totalInputTokens,
       totalOutputTokens: thread.totalOutputTokens,
       conversationSize: thread.conversationSize,
-      createdAt: thread.createdAt,
-      updatedAt: thread.updatedAt,
+      messageCount: messageCountByThreadId.get(thread.id) ?? 0,
+      createdAt: new Date(thread.createdAt),
+      updatedAt: new Date(thread.updatedAt),
     }));
   }
 
-  async getChatThreadMessages(threadId: string): Promise<{
+  private async getMessageCountByThreadId({
+    workspaceId,
+    threadIds,
+  }: {
+    workspaceId: string;
+    threadIds: string[];
+  }): Promise<Map<string, number>> {
+    if (!isNonEmptyArray(threadIds)) {
+      return new Map();
+    }
+
+    const rows = await this.inboxMessageRepository.query(
+      workspaceId,
+      ({ manager, table }) =>
+        manager.query<{ threadId: string; messageCount: number }[]>(
+          `SELECT "threadId", COUNT(*)::int AS "messageCount" FROM ${table('inboxMessage')}
+       WHERE "threadId" = ANY($1::uuid[]) AND role <> 'system'
+       GROUP BY "threadId"`,
+          [threadIds],
+        ),
+    );
+
+    return new Map(rows.map((row) => [row.threadId, row.messageCount]));
+  }
+
+  async getChatThreadMessages({
+    workspaceId,
+    threadId,
+  }: {
+    workspaceId: string;
+    threadId: string;
+  }): Promise<{
     thread: AdminWorkspaceChatThreadDTO;
     messages: AdminChatMessageDTO[];
   }> {
-    const thread = await this.agentChatThreadRepository.findOne({
+    await this.assertWorkspaceAllowsImpersonation(workspaceId);
+
+    const thread = await this.inboxThreadRepository.findOne(workspaceId, {
       where: { id: threadId },
     });
 
-    if (!thread) {
+    if (!isDefined(thread)) {
       throw new UserInputError('Thread not found');
     }
 
-    await this.assertWorkspaceAllowsImpersonation(thread.workspaceId);
-
-    const messages = await this.agentMessageRepository.find(
-      thread.workspaceId,
-      {
-        where: { threadId },
-        relations: { parts: true },
-        order: { createdAt: 'ASC' },
-      },
-    );
+    const messages = await this.inboxMessageRepository.find(workspaceId, {
+      where: { threadId },
+      relations: { parts: true },
+      order: { createdAt: 'ASC' },
+    });
 
     return {
       thread: {
@@ -94,8 +127,11 @@ export class AdminPanelChatService {
         totalInputTokens: thread.totalInputTokens,
         totalOutputTokens: thread.totalOutputTokens,
         conversationSize: thread.conversationSize,
-        createdAt: thread.createdAt,
-        updatedAt: thread.updatedAt,
+        messageCount: messages.filter(
+          (message) => message.role !== InboxMessageRole.SYSTEM,
+        ).length,
+        createdAt: new Date(thread.createdAt),
+        updatedAt: new Date(thread.updatedAt),
       },
       messages: messages.map((message) => ({
         id: message.id,
@@ -104,10 +140,17 @@ export class AdminPanelChatService {
           .sort((a, b) => a.orderIndex - b.orderIndex)
           .map((part) => ({
             type: part.type,
+            orderIndex: part.orderIndex,
             textContent: part.textContent,
+            reasoningContent: part.reasoningContent,
             toolName: part.toolName,
+            toolCallId: part.toolCallId,
+            toolInput: part.toolInput,
+            toolOutput: part.toolOutput,
+            state: part.state,
+            errorMessage: part.errorMessage,
           })),
-        createdAt: message.createdAt,
+        createdAt: new Date(message.createdAt),
       })),
     };
   }

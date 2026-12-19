@@ -1,7 +1,7 @@
 import { STANDARD_OBJECTS } from 'twenty-shared/metadata';
-import { isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
 import { type AggregateOperations } from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
+import { v7 } from 'uuid';
 
 import { type FlatViewField } from 'src/engine/metadata-modules/flat-view-field/types/flat-view-field.type';
 import { TWENTY_STANDARD_APPLICATION } from 'src/engine/workspace-manager/twenty-standard-application/constants/twenty-standard-applications';
@@ -10,7 +10,7 @@ import { type AllStandardObjectName } from 'src/engine/workspace-manager/twenty-
 import { type AllStandardObjectViewFieldGroupName } from 'src/engine/workspace-manager/twenty-standard-application/types/all-standard-object-view-field-group-name.type';
 import { type AllStandardObjectViewFieldName } from 'src/engine/workspace-manager/twenty-standard-application/types/all-standard-object-view-field-name.type';
 import { type AllStandardObjectViewName } from 'src/engine/workspace-manager/twenty-standard-application/types/all-standard-object-view-name.type';
-import { type StandardBuilderArgs } from 'src/engine/workspace-manager/twenty-standard-application/types/metadata-standard-buillder-args.type';
+import { type StandardBuilderArgs } from 'src/engine/workspace-manager/twenty-standard-application/types/metadata-standard-builder-args.type';
 
 export type CreateStandardViewFieldOptions<
   O extends AllStandardObjectName,
@@ -51,6 +51,7 @@ export const createStandardViewFieldFlatMetadata = <
     viewFieldGroupName = null,
   },
   standardObjectMetadataRelatedEntityIds,
+  dependencyFlatEntityMaps,
   twentyStandardApplicationId,
   now,
 }: CreateStandardViewFieldArgs<O, V>): FlatViewField => {
@@ -79,6 +80,17 @@ export const createStandardViewFieldFlatMetadata = <
     );
   }
 
+  const parentView =
+    dependencyFlatEntityMaps.flatViewMaps.byUniversalIdentifier[
+      viewDefinition.universalIdentifier
+    ];
+
+  if (!isDefined(parentView)) {
+    throw new Error(
+      `Missing parent view ${objectName} ${viewName.toString()} for view field ${viewFieldName}`,
+    );
+  }
+
   let viewFieldGroupId: string | null = null;
   let viewFieldGroupUniversalIdentifier: string | null = null;
 
@@ -102,7 +114,7 @@ export const createStandardViewFieldFlatMetadata = <
   }
 
   return {
-    id: v4(),
+    id: v7(),
     universalIdentifier: viewFieldDefinition.universalIdentifier,
     applicationId: twentyStandardApplicationId,
     applicationUniversalIdentifier:
@@ -120,8 +132,15 @@ export const createStandardViewFieldFlatMetadata = <
     isVisible,
     size,
     aggregateOperation,
+    relationTargetFieldMetadataId: null,
+    relationScope: null,
+    relationTargetFieldMetadataUniversalIdentifier: null,
+    universalRelationScope: null,
+    label: null,
+    conditionalAvailability: null,
     isActive: true,
-    isSystemSideEffect: false,
+    isSystemSideEffect: parentView.isSystemSideEffect,
+    isCanonical: true,
     overrides: null,
     universalOverrides: null,
     createdAt: now,

@@ -10,6 +10,7 @@ import {
   buildRouteTriggerResponse,
 } from 'src/engine/core-modules/logic-function/logic-function-trigger/triggers/route/utils/route-trigger-response.util';
 import { LogicFunctionEntity } from 'src/engine/metadata-modules/logic-function/logic-function.entity';
+import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 
 export type LogicFunctionTriggerOutcome =
   | { kind: 'response'; response: RouteTriggerResponse }
@@ -19,6 +20,7 @@ export type LogicFunctionTriggerOutcome =
 export class LogicFunctionTriggerService {
   constructor(
     private readonly logicFunctionExecutorService: LogicFunctionExecutorService,
+    private readonly twentyConfigService: TwentyConfigService,
   ) {}
 
   async run({
@@ -26,6 +28,7 @@ export class LogicFunctionTriggerService {
     request,
     pathParameters,
     forwardedRequestHeaders,
+    forwardAllHeaders = false,
     userId,
     userWorkspaceId,
   }: {
@@ -33,6 +36,7 @@ export class LogicFunctionTriggerService {
     request: Request;
     pathParameters: Record<string, string | string[] | undefined>;
     forwardedRequestHeaders: string[];
+    forwardAllHeaders?: boolean;
     userId?: string | null;
     userWorkspaceId?: string | null;
   }): Promise<LogicFunctionTriggerOutcome> {
@@ -40,6 +44,10 @@ export class LogicFunctionTriggerService {
       request,
       pathParameters,
       forwardedRequestHeaders,
+      forwardAllHeaders,
+      identityAssertionHeaderName: this.twentyConfigService.get(
+        'SERVER_ADMIN_IDENTITY_ASSERTION_HEADER',
+      ),
       userWorkspaceId: userWorkspaceId ?? null,
     });
 

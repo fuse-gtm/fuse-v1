@@ -2,13 +2,23 @@ import { isNotEmptyObject, type ValidationError } from 'class-validator';
 
 import { AggregateChartConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/aggregate-chart-configuration.dto';
 import { BarChartConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/bar-chart-configuration.dto';
+import { CallRecordingSummaryConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/call-recording-summary-configuration.dto';
+import { CallRecordingTranscriptConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/call-recording-transcript-configuration.dto';
+import { ChatConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/chat-configuration.dto';
+import { ChatThreadsConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/chat-threads-configuration.dto';
+import { EmailThreadConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/email-thread-configuration.dto';
+import { FormFieldConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/form-field-configuration.dto';
 import { FieldConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/field-configuration.dto';
+import { FieldsConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/fields-configuration.dto';
 import { FrontComponentConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/front-component-configuration.dto';
 import { IframeConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/iframe-configuration.dto';
 import { LineChartConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/line-chart-configuration.dto';
+import { MessageCampaignBodyConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/message-campaign-body-configuration.dto';
+import { MessageCampaignDetailsConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/message-campaign-details-configuration.dto';
 import { PieChartConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/pie-chart-configuration.dto';
 import { RecordTableConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/record-table-configuration.dto';
 import { StandaloneRichTextConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/standalone-rich-text-configuration.dto';
+import { TasksConfigurationDTO } from 'src/engine/metadata-modules/page-layout-widget/dtos/tasks-configuration.dto';
 import { WidgetConfigurationType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-configuration-type.type';
 import {
   PageLayoutWidgetException,
@@ -121,6 +131,48 @@ export const validateWidgetConfigurationInput = ({
         configuration,
       );
       break;
+    case WidgetConfigurationType.EMAIL_THREAD:
+      errors = validateWidgetConfigurationByDto(
+        EmailThreadConfigurationDTO,
+        configuration,
+      );
+      break;
+    case WidgetConfigurationType.CALL_RECORDING_SUMMARY:
+      errors = validateWidgetConfigurationByDto(
+        CallRecordingSummaryConfigurationDTO,
+        configuration,
+      );
+      break;
+    case WidgetConfigurationType.CALL_RECORDING_TRANSCRIPT:
+      errors = validateWidgetConfigurationByDto(
+        CallRecordingTranscriptConfigurationDTO,
+        configuration,
+      );
+      break;
+    case WidgetConfigurationType.CHAT_THREADS:
+      errors = validateWidgetConfigurationByDto(
+        ChatThreadsConfigurationDTO,
+        configuration,
+      );
+      break;
+    case WidgetConfigurationType.CHAT:
+      errors = validateWidgetConfigurationByDto(
+        ChatConfigurationDTO,
+        configuration,
+      );
+      break;
+    case WidgetConfigurationType.MESSAGE_CAMPAIGN_BODY:
+      errors = validateWidgetConfigurationByDto(
+        MessageCampaignBodyConfigurationDTO,
+        configuration,
+      );
+      break;
+    case WidgetConfigurationType.MESSAGE_CAMPAIGN_DETAILS:
+      errors = validateWidgetConfigurationByDto(
+        MessageCampaignDetailsConfigurationDTO,
+        configuration,
+      );
+      break;
     case WidgetConfigurationType.VIEW:
       throw new PageLayoutWidgetException(
         'View configuration is not supported yet',
@@ -132,21 +184,29 @@ export const validateWidgetConfigurationInput = ({
         configuration,
       );
       break;
-    case WidgetConfigurationType.FIELDS:
-      throw new PageLayoutWidgetException(
-        'Fields configuration is not supported yet',
-        PageLayoutWidgetExceptionCode.INVALID_PAGE_LAYOUT_WIDGET_DATA,
+    case WidgetConfigurationType.FORM_FIELD:
+      errors = validateWidgetConfigurationByDto(
+        FormFieldConfigurationDTO,
+        configuration,
       );
+      break;
+    case WidgetConfigurationType.FIELDS:
+      errors = validateWidgetConfigurationByDto(
+        FieldsConfigurationDTO,
+        configuration,
+      );
+      break;
     case WidgetConfigurationType.TIMELINE:
       throw new PageLayoutWidgetException(
         'Timeline configuration is not supported yet',
         PageLayoutWidgetExceptionCode.INVALID_PAGE_LAYOUT_WIDGET_DATA,
       );
     case WidgetConfigurationType.TASKS:
-      throw new PageLayoutWidgetException(
-        'Tasks configuration is not supported yet',
-        PageLayoutWidgetExceptionCode.INVALID_PAGE_LAYOUT_WIDGET_DATA,
+      errors = validateWidgetConfigurationByDto(
+        TasksConfigurationDTO,
+        configuration,
       );
+      break;
     case WidgetConfigurationType.NOTES:
       throw new PageLayoutWidgetException(
         'Notes configuration is not supported yet',

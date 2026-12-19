@@ -36,14 +36,23 @@ export class MarketplaceAppDTO {
   @IsOptional()
   @IsString()
   @Field({ nullable: true })
-  logo?: string;
+  logoUrl?: string;
 
   @IsOptional()
   @IsString()
   @Field({ nullable: true })
   sourcePackage?: string;
 
+  @IsOptional()
+  @IsString()
+  @Field({ nullable: true })
+  connectUrl?: string;
+
   @IsBoolean()
   @Field(() => Boolean)
-  isFeatured: boolean;
+  isListed: boolean;
+
+  @IsBoolean()
+  @Field(() => Boolean)
+  hasMcpServers: boolean;
 }

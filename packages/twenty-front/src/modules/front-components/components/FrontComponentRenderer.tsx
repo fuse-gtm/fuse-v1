@@ -1,140 +1,153 @@
-import { FrontComponentRendererProvider } from '@/front-components/components/FrontComponentRendererProvider';
-import { FrontComponentRendererWithSdkClient } from '@/front-components/components/FrontComponentRendererWithSdkClient';
-import { useFrontComponentExecutionContext } from '@/front-components/hooks/useFrontComponentExecutionContext';
+import { FrontComponentLoadErrorToastEffect } from '@/front-components/components/FrontComponentLoadErrorToastEffect';
 import { useOnFrontComponentUpdated } from '@/front-components/hooks/useOnFrontComponentUpdated';
-import { frontComponentApplicationTokenPairComponentState } from '@/front-components/states/frontComponentApplicationTokenPairComponentState';
-import { getFrontComponentUrl } from '@/front-components/utils/getFrontComponentUrl';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
-import { t } from '@lingui/core/macro';
-import { useCallback, useContext, useEffect } from 'react';
-import { FrontComponentRenderer as SharedFrontComponentRenderer } from 'twenty-front-component-renderer';
-import { isDefined } from 'twenty-shared/utils';
-import { ThemeContext } from 'twenty-ui/theme-constants';
-import { REACT_APP_SERVER_BASE_URL } from '~/config';
+import { FrontComponentInstanceContext } from '@/front-components/states/contexts/FrontComponentInstanceContext';
+import { frontComponentsSelector } from '@/front-components/states/frontComponentsSelector';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useQuery } from '@apollo/client/react';
+import { Fragment, type ReactNode } from 'react';
+import { type FrontComponentToolCall } from 'twenty-sdk/front-component';
+import { type ToolCallApprovalResponse } from 'twenty-shared/ai';
+import { type RecordGqlOperationFilter } from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
+import { FrontComponentRendererContent } from '@/front-components/components/FrontComponentRendererContent';
+import { FrontComponentApplicationTokenPairEffect } from '@/front-components/components/FrontComponentApplicationTokenPairEffect';
+import { FrontComponentRendererLoadingStatesResetEffect } from '@/front-components/components/FrontComponentRendererLoadingStatesResetEffect';
+import { FrontComponentSourcesPreloadEffect } from '@/front-components/components/FrontComponentSourcesPreloadEffect';
+import { frontComponentApplicationTokenPairLoadErrorComponentState } from '@/front-components/states/frontComponentApplicationTokenPairLoadErrorComponentState';
+import { frontComponentInitialApplicationAccessTokenComponentState } from '@/front-components/states/frontComponentInitialApplicationAccessTokenComponentState';
+import { frontComponentSourcesPreloadComponentState } from '@/front-components/states/frontComponentSourcesPreloadComponentState';
+import { useWorkspaceSurfaceScopedComponentInstanceId } from '@/ui/layout/hooks/useWorkspaceSurfaceScopedComponentInstanceId';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { FindOneFrontComponentDocument } from '~/generated-metadata/graphql';
 
 type FrontComponentRendererProps = {
+  hostInstanceId: string;
   frontComponentId: string;
   commandMenuItemId?: string;
   selectedRecordIds?: string[];
+  selectedRecordsFilter?: RecordGqlOperationFilter | null;
+  objectNameSingular?: string;
+  timelineActivityId?: string;
+  toolCall?: FrontComponentToolCall;
+  onToolCallApprovalAnswer?: (response: ToolCallApprovalResponse) => void;
+  loadingFallback?: ReactNode;
+  unavailableFallback?: ReactNode;
+  errorFallback?: ReactNode;
+  shouldPreventPageZoom?: boolean;
 };
 
 export const FrontComponentRenderer = ({
+  hostInstanceId,
   frontComponentId,
   commandMenuItemId,
   selectedRecordIds,
+  selectedRecordsFilter,
+  objectNameSingular,
+  timelineActivityId,
+  toolCall,
+  onToolCallApprovalAnswer,
+  loadingFallback,
+  unavailableFallback,
+  errorFallback,
+  shouldPreventPageZoom,
 }: FrontComponentRendererProps) => {
-  const { colorScheme } = useContext(ThemeContext);
-  const { enqueueErrorSnackBar } = useSnackBar();
-
-  const setFrontComponentApplicationTokenPair = useSetAtomComponentState(
-    frontComponentApplicationTokenPairComponentState,
-    frontComponentId,
-  );
-
-  const { executionContext, frontComponentHostCommunicationApi } =
-    useFrontComponentExecutionContext({
-      frontComponentId,
-      commandMenuItemId,
-      selectedRecordIds,
-      colorScheme,
-    });
-
-  const handleError = useCallback(
-    (error?: Error) => {
-      if (!isDefined(error)) {
-        return;
-      }
-
-      const errorMessage = error.message;
-
-      enqueueErrorSnackBar({
-        message: t`Failed to load front component: ${errorMessage}`,
-      });
-    },
-    [enqueueErrorSnackBar],
+  const frontComponentInstanceId = useWorkspaceSurfaceScopedComponentInstanceId(
+    `${hostInstanceId}-${frontComponentId}`,
   );
 
   const { data, loading, error } = useQuery(FindOneFrontComponentDocument, {
     variables: { id: frontComponentId },
   });
 
-  useEffect(() => {
-    if (error) {
-      handleError(error);
-    }
-  }, [error, handleError]);
-
-  useEffect(() => {
-    if (data) {
-      const tokenPair = data.frontComponent?.applicationTokenPair;
-
-      if (isDefined(tokenPair)) {
-        setFrontComponentApplicationTokenPair(tokenPair);
-      }
-    }
-  }, [data, setFrontComponentApplicationTokenPair]);
-
   useOnFrontComponentUpdated({
     frontComponentId,
   });
 
-  const applicationTokenPair =
-    data?.frontComponent?.applicationTokenPair ?? null;
+  const frontComponentFromMetadataStore = useAtomStateValue(
+    frontComponentsSelector,
+  ).find((frontComponent) => frontComponent.id === frontComponentId);
 
-  if (
-    loading ||
-    !isDefined(data?.frontComponent) ||
-    !isDefined(applicationTokenPair)
-  ) {
-    return null;
-  }
-
-  const componentUrl = getFrontComponentUrl({
-    frontComponentId,
-    checksum: data.frontComponent.builtComponentChecksum,
-  });
-
-  const usesSdkClient = data.frontComponent.usesSdkClient;
-
-  const accessToken = applicationTokenPair.applicationAccessToken.token;
-
-  const applicationVariables =
-    data.frontComponent.applicationVariables ?? undefined;
-
-  if (usesSdkClient) {
-    return (
-      <FrontComponentRendererProvider frontComponentId={frontComponentId}>
-        <FrontComponentRendererWithSdkClient
-          colorScheme={colorScheme}
-          componentUrl={componentUrl}
-          applicationAccessToken={accessToken}
-          applicationId={data.frontComponent.applicationId}
-          executionContext={executionContext}
-          frontComponentHostCommunicationApi={
-            frontComponentHostCommunicationApi
-          }
-          applicationVariables={applicationVariables}
-          onError={handleError}
-        />
-      </FrontComponentRendererProvider>
+  const frontComponentInitialApplicationAccessToken =
+    useAtomComponentStateValue(
+      frontComponentInitialApplicationAccessTokenComponentState,
+      frontComponentInstanceId,
     );
-  }
+  const frontComponentApplicationTokenPairLoadError =
+    useAtomComponentStateValue(
+      frontComponentApplicationTokenPairLoadErrorComponentState,
+      frontComponentInstanceId,
+    );
+  const frontComponentSourcesPreload = useAtomComponentStateValue(
+    frontComponentSourcesPreloadComponentState,
+    frontComponentInstanceId,
+  );
+
+  const frontComponentFromFindOneQuery =
+    loading || isDefined(error)
+      ? undefined
+      : (data?.frontComponent ?? undefined);
+
+  const frontComponentFieldsNeededToStartLoading =
+    frontComponentFromFindOneQuery ?? frontComponentFromMetadataStore;
+
+  const isFrontComponentNotFound =
+    !loading && !isDefined(frontComponentFromFindOneQuery);
+
+  const isFrontComponentUnavailable =
+    isFrontComponentNotFound ||
+    isDefined(frontComponentApplicationTokenPairLoadError);
+
+  const isReadyToRender =
+    !isFrontComponentUnavailable &&
+    isDefined(frontComponentFromFindOneQuery) &&
+    isDefined(frontComponentInitialApplicationAccessToken) &&
+    isDefined(frontComponentSourcesPreload);
 
   return (
-    <FrontComponentRendererProvider frontComponentId={frontComponentId}>
-      <SharedFrontComponentRenderer
-        colorScheme={colorScheme}
-        componentUrl={componentUrl}
-        applicationAccessToken={accessToken}
-        apiUrl={REACT_APP_SERVER_BASE_URL}
-        executionContext={executionContext}
-        frontComponentHostCommunicationApi={frontComponentHostCommunicationApi}
-        applicationVariables={applicationVariables}
-        onError={handleError}
+    <FrontComponentInstanceContext.Provider
+      value={{ instanceId: frontComponentInstanceId }}
+    >
+      <FrontComponentLoadErrorToastEffect
+        errorMessage={
+          error?.message ?? frontComponentApplicationTokenPairLoadError?.message
+        }
       />
-    </FrontComponentRendererProvider>
+      {!isFrontComponentNotFound &&
+        isDefined(frontComponentFieldsNeededToStartLoading) && (
+          <Fragment key={frontComponentInstanceId}>
+            <FrontComponentRendererLoadingStatesResetEffect />
+            <FrontComponentApplicationTokenPairEffect
+              applicationId={
+                frontComponentFieldsNeededToStartLoading.applicationId
+              }
+            />
+            <FrontComponentSourcesPreloadEffect
+              frontComponentFieldsNeededToStartLoading={
+                frontComponentFieldsNeededToStartLoading
+              }
+            />
+          </Fragment>
+        )}
+      {isFrontComponentUnavailable && unavailableFallback}
+      {!isFrontComponentUnavailable && !isReadyToRender && loadingFallback}
+      {isReadyToRender && (
+        <FrontComponentRendererContent
+          key={frontComponentInstanceId}
+          frontComponent={frontComponentFromFindOneQuery}
+          applicationAccessToken={frontComponentInitialApplicationAccessToken}
+          sourcesPreload={frontComponentSourcesPreload}
+          commandMenuItemId={commandMenuItemId}
+          selectedRecordIds={selectedRecordIds}
+          selectedRecordsFilter={selectedRecordsFilter}
+          objectNameSingular={objectNameSingular}
+          timelineActivityId={timelineActivityId}
+          toolCall={toolCall}
+          onToolCallApprovalAnswer={onToolCallApprovalAnswer}
+          loadingFallback={loadingFallback}
+          errorFallback={errorFallback}
+          shouldPreventPageZoom={shouldPreventPageZoom}
+        />
+      )}
+    </FrontComponentInstanceContext.Provider>
   );
 };

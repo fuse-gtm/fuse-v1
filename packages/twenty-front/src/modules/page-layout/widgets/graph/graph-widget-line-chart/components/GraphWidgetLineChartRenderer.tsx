@@ -1,3 +1,5 @@
+import { fieldMetadataItemByIdMapSelector } from '@/object-metadata/states/fieldMetadataItemByIdMapSelector';
+import { useDashboardWidgetRecordFilters } from '@/page-layout/dashboard-filters/hooks/useDashboardWidgetRecordFilters';
 import { useIsPageLayoutInEditMode } from '@/page-layout/hooks/useIsPageLayoutInEditMode';
 import { PageLayoutWidgetErrorDisplay } from '@/page-layout/widgets/components/PageLayoutWidgetErrorDisplay';
 import { WidgetSkeletonLoader } from '@/page-layout/widgets/components/WidgetSkeletonLoader';
@@ -7,21 +9,19 @@ import { useGraphLineChartWidgetData } from '@/page-layout/widgets/graph/graph-w
 import { assertLineChartWidgetOrThrow } from '@/page-layout/widgets/graph/utils/assertLineChartWidget';
 import { buildChartDrilldownQueryParams } from '@/page-layout/widgets/graph/utils/buildChartDrilldownQueryParams';
 import { generateChartAggregateFilterKey } from '@/page-layout/widgets/graph/utils/generateChartAggregateFilterKey';
+import { getChartValueFormatOptions } from '@/page-layout/widgets/graph/utils/getChartValueFormatOptions';
 import { isFilteredViewRedirectionSupported } from '@/page-layout/widgets/graph/utils/isFilteredViewRedirectionSupported';
 import { useCurrentWidget } from '@/page-layout/widgets/hooks/useCurrentWidget';
 import { useUserFirstDayOfTheWeek } from '@/ui/input/components/internal/date/hooks/useUserFirstDayOfTheWeek';
 import { useUserTimezone } from '@/ui/input/components/internal/date/hooks/useUserTimezone';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
 import { indexViewIdFromObjectMetadataItemFamilySelector } from '@/views/states/selectors/indexViewIdFromObjectMetadataItemFamilySelector';
-import { type LineSeries, type Point } from '@nivo/line';
 import { lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppPath } from 'twenty-shared/types';
 import { getAppPath, isDefined } from 'twenty-shared/utils';
-import {
-  AxisNameDisplay,
-  type LineChartDataPoint,
-} from '~/generated-metadata/graphql';
+import { AxisNameDisplay } from '~/generated-metadata/graphql';
 
 const GraphWidgetLineChart = lazy(() =>
   import('@/page-layout/widgets/graph/graph-widget-line-chart/components/GraphWidgetLineChart').then(
@@ -37,6 +37,9 @@ export const GraphWidgetLineChartRenderer = () => {
   assertLineChartWidgetOrThrow(widget);
 
   const { userTimezone } = useUserTimezone();
+  const fieldMetadataItemByIdMap = useAtomStateValue(
+    fieldMetadataItemByIdMapSelector,
+  );
 
   const {
     series,
@@ -51,13 +54,26 @@ export const GraphWidgetLineChartRenderer = () => {
     colorMode,
     objectMetadataItem,
   } = useGraphLineChartWidgetData({
+    widgetId: widget.id,
     objectMetadataItemId: widget.objectMetadataId,
     configuration: widget.configuration,
+  });
+
+  const dashboardRecordFilters = useDashboardWidgetRecordFilters({
+    widgetId: widget.id,
+    objectMetadataId: objectMetadataItem.id,
   });
 
   const navigate = useNavigate();
   const configuration = widget.configuration;
   const isPageLayoutInEditMode = useIsPageLayoutInEditMode();
+
+  const chartValueFormatOptions = getChartValueFormatOptions({
+    aggregateOperation: configuration.aggregateOperation,
+    aggregateFieldMetadataId: configuration.aggregateFieldMetadataId,
+    fieldMetadataItems: objectMetadataItem.fields,
+    numberFormat: configuration.numberFormat,
+  });
 
   const hasGroupByOnSecondaryAxis = isDefined(
     configuration.secondaryAxisGroupByFieldMetadataId,
@@ -101,13 +117,14 @@ export const GraphWidgetLineChartRenderer = () => {
   const canRedirectToFilteredView =
     isFilteredViewRedirectionSupported(primaryGroupByField);
 
-  const handlePointClick = (point: Point<LineSeries>) => {
-    const xValue = (point.data as LineChartDataPoint).x;
-    const rawValue = formattedToRawLookup.get(xValue as string) ?? null;
+  const handleCategoryClick = (category: string) => {
+    const rawValue = formattedToRawLookup.get(category) ?? null;
 
     const queryParams = buildChartDrilldownQueryParams({
       objectMetadataItem,
+      fieldMetadataItemByIdMap,
       configuration,
+      dashboardRecordFilters,
       clickedData: {
         primaryBucketRawValue: rawValue,
       },
@@ -146,16 +163,20 @@ export const GraphWidgetLineChartRenderer = () => {
         yAxisLabel={displayYAxisLabel}
         enablePointLabel={showDataLabels}
         showLegend={showLegend}
+        isLegendInteractive={!isPageLayoutInEditMode}
         rangeMin={configuration.rangeMin ?? undefined}
         rangeMax={configuration.rangeMax ?? undefined}
         omitNullValues={configuration.omitNullValues ?? false}
         groupMode={groupMode}
         colorMode={colorMode}
-        displayType="shortNumber"
-        onSliceClick={
+        decimals={chartValueFormatOptions.decimals}
+        displayType={chartValueFormatOptions.displayType}
+        axisDisplayType="shortNumber"
+        tooltipDisplayType="number"
+        onCategoryClick={
           isPageLayoutInEditMode || !canRedirectToFilteredView
             ? undefined
-            : handlePointClick
+            : handleCategoryClick
         }
       />
     </Suspense>

@@ -13,11 +13,16 @@ type Assertions = [
       | 'description'
       | 'isActive'
       | 'defaultValue'
-      | 'standardOverrides'
+      | 'overrides'
       | 'options'
+      | 'formula'
       | 'isUnique'
+      | 'isSearchable'
+      | 'isAuditLogged'
       | 'isLabelSyncedWithName'
       | 'isUIEditable'
+      | 'disabledFieldPermissionActions'
+      | 'isNullable'
       | 'universalSettings'
     >
   >,
@@ -27,9 +32,10 @@ type Assertions = [
       keyof UniversalFlatEntityUpdate<'objectMetadata'>,
       | 'icon'
       | 'color'
+      | 'openRecordIn'
       | 'description'
       | 'isActive'
-      | 'standardOverrides'
+      | 'overrides'
       | 'isLabelSyncedWithName'
       | 'nameSingular'
       | 'namePlural'
@@ -40,6 +46,7 @@ type Assertions = [
       | 'isSearchable'
       | 'isUIEditable'
       | 'isUICreatable'
+      | 'disabledObjectPermissionActions'
     >
   >,
 ];

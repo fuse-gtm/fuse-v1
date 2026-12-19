@@ -8,6 +8,8 @@ export enum FileStorageExceptionCode {
   FILE_NOT_FOUND = 'FILE_NOT_FOUND',
   ACCESS_DENIED = 'ACCESS_DENIED',
   INVALID_EXTENSION = 'INVALID_EXTENSION',
+  INVALID_FILE_PATH = 'INVALID_FILE_PATH',
+  PRECONDITION_FAILED = 'PRECONDITION_FAILED',
 }
 
 const getFileStorageExceptionUserFriendlyMessage = (
@@ -16,10 +18,14 @@ const getFileStorageExceptionUserFriendlyMessage = (
   switch (code) {
     case FileStorageExceptionCode.INVALID_EXTENSION:
       return msg`Wrong extension for file.`;
+    case FileStorageExceptionCode.INVALID_FILE_PATH:
+      return msg`Invalid file path.`;
     case FileStorageExceptionCode.FILE_NOT_FOUND:
       return msg`File not found.`;
     case FileStorageExceptionCode.ACCESS_DENIED:
       return msg`Access denied.`;
+    case FileStorageExceptionCode.PRECONDITION_FAILED:
+      return msg`The file changed while it was being processed.`;
     default:
       assertUnreachable(code);
   }

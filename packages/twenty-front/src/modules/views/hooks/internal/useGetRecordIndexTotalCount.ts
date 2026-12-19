@@ -8,9 +8,13 @@ import { currentRecordFiltersComponentState } from '@/object-record/record-filte
 import { AggregateOperations } from '@/object-record/record-table/constants/AggregateOperations';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
-import { useGetViewGroupsFilters } from '@/views/hooks/useGetViewGroupsFilters';
+import { useGetRecordGroupVisibilityFilters } from '@/views/hooks/useGetRecordGroupVisibilityFilters';
+import { useRecordIndexScopeFilter } from '@/object-record/record-index/hooks/useRecordIndexScopeFilter';
+import { useCurrentViewPresetFilterAsRecordGqlOperationFilter } from '@/views/hooks/useCurrentViewPresetFilterAsRecordGqlOperationFilter';
 import {
+  combineFilters,
   computeRecordGqlOperationFilter,
+  isDefined,
   turnAnyFieldFilterIntoRecordGqlFilter,
 } from 'twenty-shared/utils';
 
@@ -31,14 +35,19 @@ export const useGetRecordIndexTotalCount = () => {
     flattenedFieldMetadataItemsSelector,
   );
 
-  const recordGroupsVisibilityFilter = useGetViewGroupsFilters();
+  const { recordFilters: recordGroupsVisibilityFilter, recordGroupGqlFilter } =
+    useGetRecordGroupVisibilityFilters();
 
-  const filter = computeRecordGqlOperationFilter({
+  const computedFilter = computeRecordGqlOperationFilter({
     filterValueDependencies,
     recordFilters: [...currentRecordFilters, ...recordGroupsVisibilityFilter],
     recordFilterGroups: currentRecordFilterGroups,
     fieldMetadataItems: flattenedFieldMetadataItems,
   });
+
+  const filter = isDefined(recordGroupGqlFilter)
+    ? { and: [computedFilter, recordGroupGqlFilter] }
+    : computedFilter;
 
   const anyFieldFilterValue = useAtomComponentStateValue(
     anyFieldFilterValueComponentState,
@@ -46,15 +55,24 @@ export const useGetRecordIndexTotalCount = () => {
 
   const { recordGqlOperationFilter: anyFieldFilter } =
     turnAnyFieldFilterIntoRecordGqlFilter({
-      fields: objectMetadataItem.fields,
+      fields: objectMetadataItem.readableFields,
       filterValue: anyFieldFilterValue,
     });
+
+  const currentViewPresetFilterAsRecordGqlOperationFilter =
+    useCurrentViewPresetFilterAsRecordGqlOperationFilter();
+
+  const scopeFilter = useRecordIndexScopeFilter();
 
   const { data, loading } = useAggregateRecords<{
     id: { COUNT: number };
   }>({
     objectNameSingular: objectMetadataItem.nameSingular,
-    filter: { ...filter, ...anyFieldFilter },
+    filter: combineFilters([
+      { ...filter, ...anyFieldFilter },
+      currentViewPresetFilterAsRecordGqlOperationFilter,
+      scopeFilter,
+    ]),
     recordGqlFieldsAggregate: {
       id: [AggregateOperations.COUNT],
     },

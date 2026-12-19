@@ -1,9 +1,9 @@
-import {
-  FieldMetadataType,
-  ViewFilterOperand as RecordFilterOperand,
-} from '@/types';
+import { FieldMetadataType, RelationType, RecordFilterOperand } from '@/types';
 import { type RecordFilter } from '@/utils';
-import { turnRecordFilterIntoRecordGqlOperationFilter } from '@/utils/filter/turnRecordFilterIntoGqlOperationFilter';
+import {
+  type FieldShared,
+  turnRecordFilterIntoRecordGqlOperationFilter,
+} from '@/utils/filter/turnRecordFilterIntoGqlOperationFilter';
 
 const fields = [
   { id: 'f-text', name: 'name', type: FieldMetadataType.TEXT, label: 'Name' },
@@ -54,6 +54,30 @@ const fields = [
     name: 'accountOwner',
     type: FieldMetadataType.RELATION,
     label: 'Account Owner',
+  },
+  {
+    id: 'f-morph-relation',
+    name: 'target',
+    type: FieldMetadataType.MORPH_RELATION,
+    label: 'Target',
+    morphRelations: [
+      {
+        type: RelationType.MANY_TO_ONE,
+        targetObjectMetadata: {
+          id: 'o-person',
+          nameSingular: 'person',
+          namePlural: 'people',
+        },
+      },
+      {
+        type: RelationType.MANY_TO_ONE,
+        targetObjectMetadata: {
+          id: 'o-company',
+          nameSingular: 'company',
+          namePlural: 'companies',
+        },
+      },
+    ],
   },
   {
     id: 'f-bool',
@@ -208,6 +232,28 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
 
       expect(result).toEqual({ not: { name: { ilike: '%test%' } } });
     });
+
+    it('should handle IS operand as case-sensitive exact match', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter('f-text', RecordFilterOperand.IS, 'test'),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({ name: { eq: 'test' } });
+    });
+
+    it('should handle IS_NOT operand and include NULL rows', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter('f-text', RecordFilterOperand.IS_NOT, 'test'),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        or: [{ name: { neq: 'test' } }, { name: { is: 'NULL' } }],
+      });
+    });
   });
 
   describe('NUMBER filter', () => {
@@ -228,7 +274,7 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         fieldMetadataItemById,
       });
 
-      expect(result).toEqual({ not: { amount: { eq: 42 } } });
+      expect(result).toEqual({ amount: { neq: 42 } });
     });
 
     it('should handle GREATER_THAN_OR_EQUAL operand', () => {
@@ -261,6 +307,39 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
   });
 
   describe('DATE filter', () => {
+    it('should include both days of an IS_BETWEEN range', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-date',
+          RecordFilterOperand.IS_BETWEEN,
+          '{"start":"2024-03-15","end":"2024-03-31"}',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        and: [
+          { createdAt: { gte: '2024-03-15' } },
+          { createdAt: { lt: '2024-04-01' } },
+        ],
+      });
+    });
+
+    it('should throw on an IS_BETWEEN range that ends before it starts', () => {
+      expect(() =>
+        turnRecordFilterIntoRecordGqlOperationFilter({
+          filterValueDependencies,
+          recordFilter: makeFilter(
+            'f-date',
+            RecordFilterOperand.IS_BETWEEN,
+            '{"start":"2024-03-31","end":"2024-03-15"}',
+          ),
+          fieldMetadataItemById,
+        }),
+      ).toThrow('Cannot parse date range filter');
+    });
+
     it('should handle IS_AFTER operand', () => {
       const result = turnRecordFilterIntoRecordGqlOperationFilter({
         filterValueDependencies,
@@ -353,6 +432,26 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
   });
 
   describe('DATE_TIME filter', () => {
+    it('should resolve the days of an IS_BETWEEN range in the filter time zone', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies: { timeZone: 'Europe/Paris' },
+        recordFilter: makeFilter(
+          'f-datetime',
+          RecordFilterOperand.IS_BETWEEN,
+          '{"start":"2024-03-15","end":"2024-03-31"}',
+        ),
+        fieldMetadataItemById,
+      });
+
+      // The range crosses the switch to summer time on March 31st
+      expect(result).toEqual({
+        and: [
+          { updatedAt: { gte: '2024-03-14T23:00:00Z' } },
+          { updatedAt: { lt: '2024-03-31T22:00:00Z' } },
+        ],
+      });
+    });
+
     it('should handle IS_AFTER operand', () => {
       const result = turnRecordFilterIntoRecordGqlOperationFilter({
         filterValueDependencies,
@@ -598,7 +697,9 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         fieldMetadataItemById,
       });
 
-      expect(result).toHaveProperty('companyId.in');
+      expect(result).toEqual({
+        companyId: { in: ['550e8400-e29b-41d4-a716-446655440000'] },
+      });
     });
 
     it('should handle IS_NOT operand', () => {
@@ -612,7 +713,148 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         fieldMetadataItemById,
       });
 
-      expect(result).toHaveProperty('or');
+      expect(result).toEqual({
+        or: [
+          {
+            not: {
+              companyId: { in: ['550e8400-e29b-41d4-a716-446655440000'] },
+            },
+          },
+          { companyId: { is: 'NULL' } },
+        ],
+      });
+    });
+
+    it('should match any morph target join column for IS operand', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-morph-relation',
+          RecordFilterOperand.IS,
+          '["550e8400-e29b-41d4-a716-446655440000"]',
+          'RELATION',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        or: [
+          { targetPersonId: { in: ['550e8400-e29b-41d4-a716-446655440000'] } },
+          {
+            targetCompanyId: { in: ['550e8400-e29b-41d4-a716-446655440000'] },
+          },
+        ],
+      });
+    });
+
+    it('should exclude the selected records from every morph target join column for IS_NOT operand', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-morph-relation',
+          RecordFilterOperand.IS_NOT,
+          '["550e8400-e29b-41d4-a716-446655440000"]',
+          'RELATION',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        and: [
+          {
+            or: [
+              {
+                not: {
+                  targetPersonId: {
+                    in: ['550e8400-e29b-41d4-a716-446655440000'],
+                  },
+                },
+              },
+              { targetPersonId: { is: 'NULL' } },
+            ],
+          },
+          {
+            or: [
+              {
+                not: {
+                  targetCompanyId: {
+                    in: ['550e8400-e29b-41d4-a716-446655440000'],
+                  },
+                },
+              },
+              { targetCompanyId: { is: 'NULL' } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('should resolve programmatic current-record morph relation-table filters to every target join column', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies: {
+          ...filterValueDependencies,
+          currentRecord: {
+            id: '11111111-1111-4111-8111-111111111111',
+            objectMetadataNameSingular: 'person',
+          },
+        },
+        recordFilter: makeFilter(
+          'f-morph-relation',
+          RecordFilterOperand.IS,
+          JSON.stringify({
+            selectedRecordIds: [],
+            isCurrentRecordSelected: true,
+          }),
+          'RELATION',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        or: [
+          { targetPersonId: { in: ['11111111-1111-4111-8111-111111111111'] } },
+          {
+            targetCompanyId: { in: ['11111111-1111-4111-8111-111111111111'] },
+          },
+        ],
+      });
+    });
+
+    it('should use its own join column for a morph relation target without morph relations', () => {
+      const fieldMetadataItemByIdWithoutMorphRelations = new Map(
+        fieldMetadataItemById,
+      );
+
+      fieldMetadataItemByIdWithoutMorphRelations.set('f-morph-relation', {
+        id: 'f-morph-relation',
+        name: 'target',
+        type: FieldMetadataType.MORPH_RELATION,
+        label: 'Target',
+      });
+
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies: {
+          ...filterValueDependencies,
+          currentRecord: {
+            id: '11111111-1111-4111-8111-111111111111',
+            objectMetadataNameSingular: 'person',
+          },
+        },
+        recordFilter: makeFilter(
+          'f-morph-relation',
+          RecordFilterOperand.IS,
+          JSON.stringify({
+            selectedRecordIds: [],
+            isCurrentRecordSelected: true,
+          }),
+          'RELATION',
+        ),
+        fieldMetadataItemById: fieldMetadataItemByIdWithoutMorphRelations,
+      });
+
+      expect(result).toEqual({
+        targetId: { in: ['11111111-1111-4111-8111-111111111111'] },
+      });
     });
   });
 
@@ -628,7 +870,7 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         fieldMetadataItemById,
       });
 
-      expect(result).toEqual({ metadata: { like: '%test%' } });
+      expect(result).toEqual({ metadata: { ilike: '%test%' } });
     });
 
     it('should handle DOES_NOT_CONTAIN operand', () => {
@@ -642,7 +884,12 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         fieldMetadataItemById,
       });
 
-      expect(result).toEqual({ not: { metadata: { like: '%test%' } } });
+      expect(result).toEqual({
+        or: [
+          { not: { metadata: { ilike: '%test%' } } },
+          { metadata: { is: 'NULL' } },
+        ],
+      });
     });
   });
 
@@ -658,7 +905,26 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         fieldMetadataItemById,
       });
 
-      expect(result).toEqual({ attachments: { like: '%doc%' } });
+      expect(result).toEqual({ attachments: { ilike: '%doc%' } });
+    });
+
+    it('should handle DOES_NOT_CONTAIN operand', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-files',
+          RecordFilterOperand.DOES_NOT_CONTAIN,
+          'doc',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        or: [
+          { not: { attachments: { ilike: '%doc%' } } },
+          { attachments: { is: 'NULL' } },
+        ],
+      });
     });
   });
 
@@ -693,6 +959,95 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
       });
 
       expect(result).toHaveProperty('revenue');
+    });
+
+    it('should handle IS_NOT on amountMicros', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-currency',
+          RecordFilterOperand.IS_NOT,
+          '1000',
+          'CURRENCY',
+          'amountMicros',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        revenue: { amountMicros: { neq: 1000000000 } },
+      });
+    });
+
+    it('should convert a decimal amount to integer micros for IS', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-currency',
+          RecordFilterOperand.IS,
+          '2.01',
+          'CURRENCY',
+          'amountMicros',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        revenue: { amountMicros: { eq: 2010000 } },
+      });
+    });
+
+    it('should convert a decimal amount to integer micros for IS_NOT', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-currency',
+          RecordFilterOperand.IS_NOT,
+          '4.03',
+          'CURRENCY',
+          'amountMicros',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        revenue: { amountMicros: { neq: 4030000 } },
+      });
+    });
+
+    it('should convert a decimal amount to integer micros for range operands', () => {
+      const lessThanOrEqualResult =
+        turnRecordFilterIntoRecordGqlOperationFilter({
+          filterValueDependencies,
+          recordFilter: makeFilter(
+            'f-currency',
+            RecordFilterOperand.LESS_THAN_OR_EQUAL,
+            '2.01',
+            'CURRENCY',
+            'amountMicros',
+          ),
+          fieldMetadataItemById,
+        });
+
+      const greaterThanOrEqualResult =
+        turnRecordFilterIntoRecordGqlOperationFilter({
+          filterValueDependencies,
+          recordFilter: makeFilter(
+            'f-currency',
+            RecordFilterOperand.GREATER_THAN_OR_EQUAL,
+            '4.03',
+            'CURRENCY',
+            'amountMicros',
+          ),
+          fieldMetadataItemById,
+        });
+
+      expect(lessThanOrEqualResult).toEqual({
+        revenue: { amountMicros: { lte: 2010000 } },
+      });
+      expect(greaterThanOrEqualResult).toEqual({
+        revenue: { amountMicros: { gte: 4030000 } },
+      });
     });
   });
 
@@ -873,6 +1228,24 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
       });
 
       expect(result).toBeDefined();
+    });
+
+    it('should use ilike on additionalEmails for CONTAINS', () => {
+      const result = turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies,
+        recordFilter: makeFilter(
+          'f-emails',
+          RecordFilterOperand.CONTAINS,
+          'Jane.Doe@Example.com',
+          'EMAILS',
+          'additionalEmails',
+        ),
+        fieldMetadataItemById,
+      });
+
+      expect(result).toEqual({
+        email: { additionalEmails: { ilike: '%Jane.Doe@Example.com%' } },
+      });
     });
   });
 
@@ -1097,5 +1470,126 @@ describe('turnRecordFilterIntoRecordGqlOperationFilter', () => {
         },
       });
     });
+  });
+});
+
+describe('turnRecordFilterIntoRecordGqlOperationFilter - traversed morph relations', () => {
+  const CURRENT_CLIENT_ID = '11111111-1111-4111-8111-111111111111';
+
+  const morphFrom = {
+    id: 'f-from-morph',
+    name: 'from',
+    type: FieldMetadataType.MORPH_RELATION,
+    label: 'From',
+    relation: { sourceObjectMetadata: { id: 'o-transaction' } },
+    morphRelations: [
+      {
+        type: RelationType.MANY_TO_ONE,
+        targetObjectMetadata: {
+          id: 'o-wallet',
+          nameSingular: 'wallet',
+          namePlural: 'wallets',
+        },
+      },
+      {
+        type: RelationType.MANY_TO_ONE,
+        targetObjectMetadata: {
+          id: 'o-trading-account',
+          nameSingular: 'tradingAccount',
+          namePlural: 'tradingAccounts',
+        },
+      },
+    ],
+  };
+
+  const plainFrom = {
+    id: 'f-from-plain',
+    name: 'from',
+    type: FieldMetadataType.RELATION,
+    label: 'From',
+    relation: { sourceObjectMetadata: { id: 'o-transaction' } },
+  };
+
+  const tradingAccountClient = {
+    id: 'f-trading-account-client',
+    name: 'client',
+    type: FieldMetadataType.RELATION,
+    label: 'Client',
+    relation: { sourceObjectMetadata: { id: 'o-trading-account' } },
+  };
+
+  const traversedFieldMetadataItemById = new Map<string, FieldShared>([
+    [morphFrom.id, morphFrom],
+    [plainFrom.id, plainFrom],
+    [tradingAccountClient.id, tradingAccountClient],
+  ]);
+
+  const makeTraversedFilter = (fieldMetadataId: string) =>
+    ({
+      id: 'test-filter',
+      fieldMetadataId,
+      value: JSON.stringify({
+        selectedRecordIds: [],
+        isCurrentRecordSelected: true,
+      }),
+      type: 'RELATION',
+      operand: RecordFilterOperand.IS,
+      relationTargetFieldMetadataId: tradingAccountClient.id,
+    }) as RecordFilter;
+
+  const clientPageDependencies = {
+    timeZone: 'UTC',
+    currentRecord: {
+      id: CURRENT_CLIENT_ID,
+      objectMetadataNameSingular: 'client',
+    },
+  };
+
+  it('should scope a traversed filter through a plain relation', () => {
+    const result = turnRecordFilterIntoRecordGqlOperationFilter({
+      filterValueDependencies: clientPageDependencies,
+      recordFilter: makeTraversedFilter(plainFrom.id),
+      fieldMetadataItemById: traversedFieldMetadataItemById,
+    });
+
+    expect(result).toEqual({
+      from: { clientId: { in: [CURRENT_CLIENT_ID] } },
+    });
+  });
+
+  it('should scope a traversed filter through the morph branch the traversal continues from', () => {
+    const result = turnRecordFilterIntoRecordGqlOperationFilter({
+      filterValueDependencies: clientPageDependencies,
+      recordFilter: makeTraversedFilter(morphFrom.id),
+      fieldMetadataItemById: traversedFieldMetadataItemById,
+    });
+
+    expect(result).toEqual({
+      fromTradingAccount: { clientId: { in: [CURRENT_CLIENT_ID] } },
+    });
+  });
+
+  it('should throw when no morph branch targets the traversed object', () => {
+    const unrelatedTargetField = {
+      id: 'f-unrelated',
+      name: 'owner',
+      type: FieldMetadataType.RELATION,
+      label: 'Owner',
+      relation: { sourceObjectMetadata: { id: 'o-invoice' } },
+    };
+
+    expect(() =>
+      turnRecordFilterIntoRecordGqlOperationFilter({
+        filterValueDependencies: clientPageDependencies,
+        recordFilter: {
+          ...makeTraversedFilter(morphFrom.id),
+          relationTargetFieldMetadataId: unrelatedTargetField.id,
+        } as RecordFilter,
+        fieldMetadataItemById: new Map<string, FieldShared>([
+          ...traversedFieldMetadataItemById,
+          [unrelatedTargetField.id, unrelatedTargetField],
+        ]),
+      }),
+    ).toThrow('No morph relation on field from targets the traversed object');
   });
 });

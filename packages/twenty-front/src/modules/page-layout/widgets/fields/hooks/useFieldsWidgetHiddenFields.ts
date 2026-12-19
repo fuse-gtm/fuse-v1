@@ -3,6 +3,7 @@ import {
   type FieldsWidgetGroup,
   type FieldsWidgetGroupField,
 } from '@/page-layout/widgets/fields/types/FieldsWidgetGroup';
+import { useFieldsWidgetFields } from '@/page-layout/widgets/fields/hooks/useFieldsWidgetFields';
 import { getHiddenFieldsFromGroups } from '@/page-layout/widgets/fields/utils/getHiddenFieldsFromGroups';
 import { useViewById } from '@/views/hooks/useViewById';
 import { useMemo } from 'react';
@@ -17,19 +18,19 @@ export const useFieldsWidgetHiddenFields = ({
   viewId,
   objectNameSingular,
 }: UseFieldsWidgetHiddenFieldsParams) => {
-  const { view } = useViewById(viewId);
+  const { view, isViewLoading } = useViewById(viewId);
   const { objectMetadataItem } = useObjectMetadataItem({
     objectNameSingular,
   });
 
+  const visibleFields = useFieldsWidgetFields(objectMetadataItem);
+
   const hiddenFields = useMemo<FieldsWidgetGroupField[]>(() => {
-    if (!isDefined(objectMetadataItem)) {
+    if (!isDefined(objectMetadataItem) || isViewLoading) {
       return [];
     }
 
-    const activeFields = objectMetadataItem.fields.filter(
-      (field) => field.isActive,
-    );
+    const activeFields = visibleFields.filter((field) => field.isActive);
 
     if (isDefined(view) && isNonEmptyArray(view.viewFieldGroups)) {
       const groups: FieldsWidgetGroup[] = view.viewFieldGroups.map((group) => {
@@ -48,6 +49,7 @@ export const useFieldsWidgetHiddenFields = ({
               position: viewField.position,
               isVisible: viewField.isVisible,
               globalIndex: 0,
+              conditionalAvailability: viewField.conditionalAvailability,
             };
           })
           .filter(isDefined);
@@ -57,6 +59,7 @@ export const useFieldsWidgetHiddenFields = ({
           name: group.name,
           position: group.position,
           isVisible: group.isVisible,
+          isCollapsedByDefault: group.isCollapsedByDefault,
           fields,
         };
       });
@@ -84,13 +87,14 @@ export const useFieldsWidgetHiddenFields = ({
             position: viewField.position,
             isVisible: false,
             globalIndex: globalIndex++,
+            conditionalAvailability: viewField.conditionalAvailability,
           };
         })
         .filter(isDefined);
     }
 
     return [];
-  }, [objectMetadataItem, view]);
+  }, [objectMetadataItem, view, isViewLoading, visibleFields]);
 
   return { hiddenFields };
 };

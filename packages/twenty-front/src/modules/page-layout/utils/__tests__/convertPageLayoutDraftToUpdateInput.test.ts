@@ -1,9 +1,16 @@
+import { type ConditionalEvaluationNode } from 'twenty-shared/conditional-evaluation';
+import { DEFAULT_WIDGET_SIZE } from 'twenty-shared/constants';
+
 import { type DraftPageLayout } from '@/page-layout/types/DraftPageLayout';
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
+import { buildDefaultBarChartConfiguration } from '@/page-layout/utils/buildDefaultBarChartConfiguration';
 import { convertPageLayoutDraftToUpdateInput } from '@/page-layout/utils/convertPageLayoutDraftToUpdateInput';
 import {
+  PageLayoutFilterType,
   PageLayoutTabLayoutMode,
+  PageLayoutWidgetVerticalListHeightBehavior,
   PageLayoutType,
+  ViewFilterOperand,
   WidgetType,
 } from '~/generated-metadata/graphql';
 
@@ -14,7 +21,14 @@ const makeWidget = (
     title: 'Widget',
     type: WidgetType.FIELDS,
     pageLayoutTabId: 'tab-1',
-    gridPosition: { row: 0, column: 0, rowSpan: 1, columnSpan: 1 },
+    position: {
+      __typename: 'PageLayoutWidgetGridPosition' as const,
+      layoutMode: PageLayoutTabLayoutMode.GRID,
+      row: 0,
+      column: 0,
+      rowSpan: 1,
+      columnSpan: 1,
+    },
     configuration: null,
     objectMetadataId: null,
     ...overrides,
@@ -52,7 +66,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
     const widget = makeWidget({ id: 'w1' });
     const draft = makeDraft([makeTab('tab-1', [widget])]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.name).toBe('Layout');
     expect(result.type).toBe(PageLayoutType.RECORD_PAGE);
@@ -60,6 +76,249 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
     expect(result.tabs).toHaveLength(1);
     expect(result.tabs[0].widgets).toHaveLength(1);
     expect(result.tabs[0].widgets[0].id).toBe('w1');
+  });
+
+  const savedDateFilter = {
+    __typename: 'PageLayoutFilter' as const,
+    id: 'saved-filter',
+    type: PageLayoutFilterType.DATE,
+    label: 'Reporting period',
+    icon: null,
+    position: 4,
+    defaultValue: {
+      __typename: 'PageLayoutFilterDefaultValue' as const,
+      operand: ViewFilterOperand.IS,
+      value: '2026-12-04',
+    },
+    bindings: [
+      {
+        __typename: 'PageLayoutFilterBinding' as const,
+        id: 'saved-binding',
+        pageLayoutWidgetId: 'bar-chart',
+        fieldMetadataId: 'close-date',
+      },
+    ],
+  };
+
+  const makeDashboardChart = (id: string) =>
+    makeWidget({
+      id,
+      isActive: true,
+      type: WidgetType.GRAPH,
+      objectMetadataId: 'opportunity',
+      configuration: buildDefaultBarChartConfiguration({}),
+    });
+
+  it('should not send filters when dashboard filters are disabled', () => {
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [savedDateFilter],
+    };
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({ pageLayoutDraft: draft }),
+    ).not.toHaveProperty('filters');
+  });
+
+  it('should not send filters when the layout was loaded without them', () => {
+    const draft = makeDraft([
+      makeTab('tab-1', [makeDashboardChart('bar-chart')]),
+    ]);
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }),
+    ).not.toHaveProperty('filters');
+  });
+
+  it('should send every draft filter with its default and bindings', () => {
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [savedDateFilter],
+    };
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }).filters,
+    ).toEqual([
+      {
+        id: 'saved-filter',
+        type: PageLayoutFilterType.DATE,
+        label: 'Reporting period',
+        icon: null,
+        fieldMetadataId: null,
+        targetObjectMetadataId: null,
+        position: 4,
+        defaultValue: { operand: ViewFilterOperand.IS, value: '2026-12-04' },
+        bindings: [
+          {
+            pageLayoutWidgetId: 'bar-chart',
+            fieldMetadataId: 'close-date',
+            relationTargetFieldMetadataId: null,
+            subFieldName: null,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should send the relation and part a binding filters through', () => {
+    const binding = {
+      __typename: 'PageLayoutFilterBinding' as const,
+      id: 'created-by-binding',
+      pageLayoutWidgetId: 'bar-chart',
+      fieldMetadataId: 'created-by',
+      relationTargetFieldMetadataId: 'company-account-owner',
+      subFieldName: 'workspaceMemberId',
+    };
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [{ ...savedDateFilter, bindings: [binding] }],
+    };
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }).filters?.[0].bindings,
+    ).toEqual([
+      {
+        pageLayoutWidgetId: 'bar-chart',
+        fieldMetadataId: 'created-by',
+        relationTargetFieldMetadataId: 'company-account-owner',
+        subFieldName: 'workspaceMemberId',
+      },
+    ]);
+  });
+
+  it('should send the source field of a select filter', () => {
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [
+        {
+          ...savedDateFilter,
+          type: PageLayoutFilterType.SELECT,
+          fieldMetadataId: 'stage',
+          defaultValue: {
+            __typename: 'PageLayoutFilterDefaultValue' as const,
+            operand: ViewFilterOperand.IS,
+            value: '["PROPOSAL"]',
+          },
+        },
+      ],
+    };
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }).filters?.[0],
+    ).toMatchObject({
+      type: PageLayoutFilterType.SELECT,
+      fieldMetadataId: 'stage',
+      defaultValue: { operand: ViewFilterOperand.IS, value: '["PROPOSAL"]' },
+    });
+  });
+
+  it('should send the target object of a relation filter', () => {
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [
+        {
+          ...savedDateFilter,
+          type: PageLayoutFilterType.RELATION,
+          targetObjectMetadataId: 'workspace-member-object-id',
+        },
+      ],
+    };
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }).filters?.[0],
+    ).toMatchObject({
+      type: PageLayoutFilterType.RELATION,
+      fieldMetadataId: null,
+      targetObjectMetadataId: 'workspace-member-object-id',
+    });
+  });
+
+  it('should send a null default when the filter has none', () => {
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [{ ...savedDateFilter, defaultValue: null }],
+    };
+
+    const [filter] =
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }).filters ?? [];
+
+    expect(filter.defaultValue).toBeNull();
+  });
+
+  it('should send an empty list once every filter is removed', () => {
+    const draft = {
+      ...makeDraft([makeTab('tab-1', [makeDashboardChart('bar-chart')])]),
+      filters: [],
+    };
+
+    expect(
+      convertPageLayoutDraftToUpdateInput({
+        pageLayoutDraft: draft,
+        isDashboardFiltersEnabled: true,
+      }).filters,
+    ).toEqual([]);
+  });
+
+  it('should send only the visibility tree the draft holds', () => {
+    const conditionalAvailability: ConditionalEvaluationNode = {
+      type: 'VARIABLE',
+      path: 'featureFlags.A',
+    };
+    const draft = makeDraft([
+      makeTab('tab-1', [
+        makeWidget({
+          id: 'w1',
+          conditionalDisplay: { '===': [{ var: 'device' }, 'MOBILE'] },
+        }),
+        makeWidget({ id: 'w2', conditionalAvailability }),
+      ]),
+    ]);
+
+    const [firstWidget, secondWidget] = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    }).tabs[0].widgets;
+
+    expect(firstWidget).not.toHaveProperty('conditionalDisplay');
+    expect(firstWidget).toMatchObject({ conditionalAvailability: null });
+    expect(secondWidget).toMatchObject({ conditionalAvailability });
+  });
+
+  it('should send the tab visibility rule, and null for a tab without one', () => {
+    const conditionalAvailability: ConditionalEvaluationNode = {
+      type: 'VARIABLE',
+      path: 'featureFlags.A',
+    };
+    const draft = makeDraft([
+      makeTab('tab-1', [], PageLayoutTabLayoutMode.GRID, {
+        conditionalAvailability,
+      }),
+      makeTab('tab-2', []),
+    ]);
+
+    const [firstTab, secondTab] = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    }).tabs;
+
+    expect(firstTab.conditionalAvailability).toEqual(conditionalAvailability);
+    expect(secondTab.conditionalAvailability).toBeNull();
   });
 
   it('should handle multiple widget types', () => {
@@ -71,22 +330,34 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
 
     const draft = makeDraft([makeTab('tab-1', [fieldsWidget, timelineWidget])]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets).toHaveLength(2);
     expect(result.tabs[0].widgets.map((w) => w.id)).toEqual(['w1', 'w2']);
   });
 
-  it('should map gridPosition correctly', () => {
+  it('should map position correctly', () => {
     const widget = makeWidget({
       id: 'w1',
-      gridPosition: { row: 2, column: 3, rowSpan: 4, columnSpan: 5 },
+      position: {
+        __typename: 'PageLayoutWidgetGridPosition' as const,
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        row: 2,
+        column: 3,
+        rowSpan: 4,
+        columnSpan: 5,
+      },
     });
     const draft = makeDraft([makeTab('tab-1', [widget])]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
-    expect(result.tabs[0].widgets[0].gridPosition).toEqual({
+    expect(result.tabs[0].widgets[0].position).toEqual({
+      layoutMode: PageLayoutTabLayoutMode.GRID,
       row: 2,
       column: 3,
       rowSpan: 4,
@@ -105,7 +376,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
     const draft = makeDraft([makeTab('tab-1', [])]);
     draft.objectMetadataId = undefined;
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.objectMetadataId).toBeNull();
   });
@@ -117,7 +390,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       }),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].icon).toBe('IconHome');
   });
@@ -125,7 +400,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
   it('should send null icon when tab icon is undefined', () => {
     const draft = makeDraft([makeTab('tab-1', [])]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].icon).toBeNull();
   });
@@ -136,7 +413,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       makeTab('tab-2', [makeWidget({ id: 'w2' })]),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs).toHaveLength(2);
     expect(result.tabs[0].id).toBe('tab-1');
@@ -158,7 +437,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       makeTab('tab-1', [fieldsWidget, fieldWidget, timelineWidget]),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets).toHaveLength(3);
     expect(result.tabs[0].widgets.map((w) => w.id)).toEqual(['w1', 'w3', 'w2']);
@@ -177,11 +458,38 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       makeTab('tab-1', [widget], PageLayoutTabLayoutMode.VERTICAL_LIST),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
       index: 3,
+    });
+  });
+
+  it('should preserve vertical-list height behavior', () => {
+    const widget = makeWidget({
+      id: 'w1',
+      position: {
+        __typename: 'PageLayoutWidgetVerticalListPosition',
+        layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
+        index: 0,
+        heightBehavior: PageLayoutWidgetVerticalListHeightBehavior.TAB_VIEWPORT,
+      },
+    });
+    const draft = makeDraft([
+      makeTab('tab-1', [widget], PageLayoutTabLayoutMode.VERTICAL_LIST),
+    ]);
+
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
+
+    expect(result.tabs[0].widgets[0].position).toEqual({
+      layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
+      index: 0,
+      heightBehavior: PageLayoutWidgetVerticalListHeightBehavior.TAB_VIEWPORT,
     });
   });
 
@@ -201,7 +509,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       ),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[1].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
@@ -217,7 +527,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       makeTab('tab-1', [widget], PageLayoutTabLayoutMode.CANVAS),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.CANVAS,
@@ -237,14 +549,16 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       makeTab('tab-1', [widget], PageLayoutTabLayoutMode.CANVAS),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.CANVAS,
     });
   });
 
-  it('should produce GRID position from gridPosition when tab layoutMode is undefined', () => {
+  it('should fall back to legacy grid coordinates when position is null', () => {
     const widget = makeWidget({
       id: 'w1',
       position: null,
@@ -252,7 +566,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
     });
     const draft = makeDraft([makeTab('tab-1', [widget])]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.GRID,
@@ -266,13 +582,22 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
   it('should produce GRID position when tab layoutMode is explicitly GRID', () => {
     const widget = makeWidget({
       id: 'w1',
-      gridPosition: { row: 5, column: 6, rowSpan: 7, columnSpan: 8 },
+      position: {
+        __typename: 'PageLayoutWidgetGridPosition' as const,
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        row: 5,
+        column: 6,
+        rowSpan: 7,
+        columnSpan: 8,
+      },
     });
     const draft = makeDraft([
       makeTab('tab-1', [widget], PageLayoutTabLayoutMode.GRID),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.GRID,
@@ -283,27 +608,28 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
     });
   });
 
-  it('should use tab layoutMode over widget position layoutMode when they differ', () => {
+  it('should use default grid coordinates when moving from another layout mode', () => {
     const widget = makeWidget({
       id: 'w1',
       position: {
         __typename: 'PageLayoutWidgetCanvasPosition',
         layoutMode: PageLayoutTabLayoutMode.CANVAS,
       },
-      gridPosition: { row: 1, column: 2, rowSpan: 3, columnSpan: 4 },
     });
     const draft = makeDraft([
       makeTab('tab-1', [widget], PageLayoutTabLayoutMode.GRID),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.GRID,
-      row: 1,
-      column: 2,
-      rowSpan: 3,
-      columnSpan: 4,
+      row: 0,
+      column: 0,
+      rowSpan: DEFAULT_WIDGET_SIZE.default.h,
+      columnSpan: DEFAULT_WIDGET_SIZE.default.w,
     });
   });
 
@@ -319,7 +645,14 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
     const canvasWidget = makeWidget({ id: 'w2' });
     const gridWidget = makeWidget({
       id: 'w3',
-      gridPosition: { row: 1, column: 0, rowSpan: 2, columnSpan: 6 },
+      position: {
+        __typename: 'PageLayoutWidgetGridPosition' as const,
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        row: 1,
+        column: 0,
+        rowSpan: 2,
+        columnSpan: 6,
+      },
     });
 
     const draft = makeDraft([
@@ -332,7 +665,9 @@ describe('convertPageLayoutDraftToUpdateInput', () => {
       makeTab('tab-grid', [gridWidget], PageLayoutTabLayoutMode.GRID),
     ]);
 
-    const result = convertPageLayoutDraftToUpdateInput(draft);
+    const result = convertPageLayoutDraftToUpdateInput({
+      pageLayoutDraft: draft,
+    });
 
     expect(result.tabs[0].widgets[0].position).toEqual({
       layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,

@@ -1,14 +1,19 @@
 import { Injectable } from '@nestjs/common';
 
 import { msg, t } from '@lingui/core/macro';
-import { isNonEmptyString } from '@sniptt/guards';
 import { ALL_METADATA_NAME } from 'twenty-shared/metadata';
-import { NavigationMenuItemType } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
+import { fastDeepEqual, isDefined } from 'twenty-shared/utils';
 
+import { NAVIGATION_MENU_ITEM_CONTAINER_TYPES } from 'src/engine/metadata-modules/flat-navigation-menu-item/constants/navigation-menu-item-container-types.constant';
 import { findFlatEntityByUniversalIdentifier } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-universal-identifier.util';
+import { validateNavigationMenuItemConditionalAvailability } from 'src/engine/metadata-modules/flat-navigation-menu-item/validators/utils/validate-navigation-menu-item-conditional-availability.util';
+import { validateNavigationMenuItemHierarchy } from 'src/engine/metadata-modules/flat-navigation-menu-item/validators/utils/validate-navigation-menu-item-hierarchy.util';
+import { validateNavigationMenuItemTypeRequiredProperties } from 'src/engine/metadata-modules/flat-navigation-menu-item/validators/utils/validate-navigation-menu-item-type-required-properties.util';
 import { NavigationMenuItemExceptionCode } from 'src/engine/metadata-modules/navigation-menu-item/navigation-menu-item.exception';
+import { type MetadataUniversalFlatEntity } from 'src/engine/metadata-modules/flat-entity/types/metadata-universal-flat-entity.type';
+import { resolveEffectiveFlatEntity } from 'src/engine/metadata-modules/overrides/utils/resolve-effective-flat-entity.util';
 import { type MetadataUniversalFlatEntityMaps } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/metadata-universal-flat-entity-maps.type';
+import { type UniversalFlatNavigationMenuItem } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/universal-flat-navigation-menu-item.type';
 import { validateFlatEntityCircularDependency } from 'src/engine/workspace-manager/workspace-migration/utils/validate-flat-entity-circular-dependency.util';
 import {
   type FailedFlatEntityValidation,
@@ -18,114 +23,72 @@ import { getEmptyFlatEntityValidationError } from 'src/engine/workspace-manager/
 import { type FlatEntityUpdateValidationArgs } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/universal-flat-entity-update-validation-args.type';
 import { type UniversalFlatEntityValidationArgs } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/universal-flat-entity-validation-args.type';
 
-const NAVIGATION_MENU_ITEM_MAX_DEPTH = 2;
+const NAVIGATION_MENU_ITEM_MAX_DEPTH =
+  NAVIGATION_MENU_ITEM_CONTAINER_TYPES.length + 1;
 
 @Injectable()
 export class FlatNavigationMenuItemValidatorService {
-  private validateNavigationMenuItemType({
-    type,
-    hasTargetRecordId,
-    hasTargetObjectMetadataId,
-    hasViewId,
-    hasLink,
-    hasPageLayoutId,
-    name,
+  private getTypeChangeValidationErrors({
+    toFlatNavigationMenuItem,
+    isParentUpdated,
+    flatNavigationMenuItemMaps,
   }: {
-    type: NavigationMenuItemType | null | undefined;
-    hasTargetRecordId: boolean;
-    hasTargetObjectMetadataId: boolean;
-    hasViewId: boolean;
-    hasLink: boolean;
-    hasPageLayoutId: boolean;
-    name: string | null | undefined;
+    toFlatNavigationMenuItem: Pick<
+      UniversalFlatNavigationMenuItem,
+      | 'type'
+      | 'builtInSectionKey'
+      | 'universalIdentifier'
+      | 'parentUniversalIdentifier'
+    >;
+    isParentUpdated: boolean;
+    flatNavigationMenuItemMaps: MetadataUniversalFlatEntityMaps<'navigationMenuItem'>;
   }): FlatEntityValidationError<NavigationMenuItemExceptionCode>[] {
-    const errors: FlatEntityValidationError<NavigationMenuItemExceptionCode>[] =
-      [];
+    const parentNavigationMenuItem =
+      !isParentUpdated &&
+      isDefined(toFlatNavigationMenuItem.parentUniversalIdentifier)
+        ? findFlatEntityByUniversalIdentifier({
+            universalIdentifier:
+              toFlatNavigationMenuItem.parentUniversalIdentifier,
+            flatEntityMaps: flatNavigationMenuItemMaps,
+          })
+        : undefined;
 
-    if (!isDefined(type)) {
-      errors.push({
-        code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-        message: t`Navigation menu item type is required`,
-        userFriendlyMessage: msg`Navigation menu item type is required`,
-      });
+    const childTypes = Object.values(
+      flatNavigationMenuItemMaps.byUniversalIdentifier,
+    )
+      .filter(isDefined)
+      .filter(
+        (navigationMenuItem) =>
+          navigationMenuItem.parentUniversalIdentifier ===
+          toFlatNavigationMenuItem.universalIdentifier,
+      )
+      .map((navigationMenuItem) => navigationMenuItem.type);
 
-      return errors;
-    }
-
-    switch (type) {
-      case NavigationMenuItemType.FOLDER:
-        if (!isDefined(name) || name.trim() === '') {
-          errors.push({
-            code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-            message: t`Folder name is required`,
-            userFriendlyMessage: msg`Folder name is required`,
-          });
-        }
-        break;
-      case NavigationMenuItemType.OBJECT:
-        if (!hasTargetObjectMetadataId) {
-          errors.push({
-            code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-            message: t`targetObjectMetadataId is required for OBJECT type`,
-            userFriendlyMessage: msg`targetObjectMetadataId is required for OBJECT type`,
-          });
-        }
-        break;
-      case NavigationMenuItemType.VIEW:
-        if (!hasViewId) {
-          errors.push({
-            code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-            message: t`viewId is required for VIEW type`,
-            userFriendlyMessage: msg`viewId is required for VIEW type`,
-          });
-        }
-        break;
-      case NavigationMenuItemType.RECORD:
-        if (!hasTargetRecordId || !hasTargetObjectMetadataId) {
-          errors.push({
-            code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-            message: t`targetRecordId and targetObjectMetadataId are required for RECORD type`,
-            userFriendlyMessage: msg`targetRecordId and targetObjectMetadataId are required for RECORD type`,
-          });
-        }
-        break;
-      case NavigationMenuItemType.LINK:
-        if (!hasLink) {
-          errors.push({
-            code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-            message: t`link is required for LINK type`,
-            userFriendlyMessage: msg`link is required for LINK type`,
-          });
-        }
-        break;
-      case NavigationMenuItemType.PAGE_LAYOUT:
-        if (!hasPageLayoutId) {
-          errors.push({
-            code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
-            message: t`pageLayoutId is required for PAGE_LAYOUT type`,
-            userFriendlyMessage: msg`pageLayoutId is required for PAGE_LAYOUT type`,
-          });
-        }
-        break;
-    }
-
-    return errors;
+    return validateNavigationMenuItemHierarchy({
+      type: toFlatNavigationMenuItem.type,
+      universalIdentifier: toFlatNavigationMenuItem.universalIdentifier,
+      builtInSectionKey: toFlatNavigationMenuItem.builtInSectionKey,
+      parentType: parentNavigationMenuItem?.type,
+      parentUniversalIdentifier: parentNavigationMenuItem?.universalIdentifier,
+      parentBuiltInSectionKey: parentNavigationMenuItem?.builtInSectionKey,
+      childTypes,
+    });
   }
 
   private getCircularDependencyValidationErrors({
     navigationMenuItemUniversalIdentifier,
-    folderUniversalIdentifier,
+    parentUniversalIdentifier,
     flatNavigationMenuItemMaps,
   }: {
     navigationMenuItemUniversalIdentifier: string;
-    folderUniversalIdentifier: string;
+    parentUniversalIdentifier: string;
     flatNavigationMenuItemMaps: MetadataUniversalFlatEntityMaps<'navigationMenuItem'>;
   }): FlatEntityValidationError<NavigationMenuItemExceptionCode>[] {
     const circularDependencyResult = validateFlatEntityCircularDependency({
       flatEntityUniversalIdentifier: navigationMenuItemUniversalIdentifier,
-      flatEntityParentUniversalIdentifier: folderUniversalIdentifier,
+      flatEntityParentUniversalIdentifier: parentUniversalIdentifier,
       maxDepth: NAVIGATION_MENU_ITEM_MAX_DEPTH,
-      parentUniversalIdentifierKey: 'folderUniversalIdentifier',
+      parentUniversalIdentifierKey: 'parentUniversalIdentifier',
       flatEntityMaps: flatNavigationMenuItemMaps,
     });
 
@@ -161,18 +124,79 @@ export class FlatNavigationMenuItemValidatorService {
     }
   }
 
+  // Entering the flat maps resolves these references, so an unresolvable one
+  // has to fail validation rather than throw there.
+  private getUnresolvedReferenceValidationErrors({
+    flatNavigationMenuItem,
+    flatObjectMetadataMaps,
+    flatViewMaps,
+    excludedViewReferenceUniversalIdentifiers,
+  }: {
+    flatNavigationMenuItem: MetadataUniversalFlatEntity<'navigationMenuItem'>;
+    flatObjectMetadataMaps: MetadataUniversalFlatEntityMaps<'objectMetadata'>;
+    flatViewMaps: MetadataUniversalFlatEntityMaps<'view'>;
+    excludedViewReferenceUniversalIdentifiers?: ReadonlySet<string>;
+  }): FlatEntityValidationError<NavigationMenuItemExceptionCode>[] {
+    const errors: FlatEntityValidationError<NavigationMenuItemExceptionCode>[] =
+      [];
+
+    const { targetObjectMetadataUniversalIdentifier, viewUniversalIdentifier } =
+      flatNavigationMenuItem;
+
+    if (
+      isDefined(targetObjectMetadataUniversalIdentifier) &&
+      !isDefined(
+        findFlatEntityByUniversalIdentifier({
+          universalIdentifier: targetObjectMetadataUniversalIdentifier,
+          flatEntityMaps: flatObjectMetadataMaps,
+        }),
+      )
+    ) {
+      errors.push({
+        code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
+        message: t`Target object metadata not found`,
+        userFriendlyMessage: msg`Target object not found`,
+      });
+    }
+
+    if (
+      isDefined(viewUniversalIdentifier) &&
+      !isDefined(
+        findFlatEntityByUniversalIdentifier({
+          universalIdentifier: viewUniversalIdentifier,
+          flatEntityMaps: flatViewMaps,
+          excludedUniversalIdentifiers:
+            excludedViewReferenceUniversalIdentifiers,
+        }),
+      )
+    ) {
+      errors.push({
+        code: NavigationMenuItemExceptionCode.INVALID_NAVIGATION_MENU_ITEM_INPUT,
+        message: t`Target view not found`,
+        userFriendlyMessage: msg`Target view not found`,
+      });
+    }
+
+    return errors;
+  }
+
   public validateFlatNavigationMenuItemCreation({
     flatEntityToValidate: flatNavigationMenuItem,
     optimisticFlatEntityMapsAndRelatedFlatEntityMaps: {
       flatNavigationMenuItemMaps: optimisticFlatNavigationMenuItemMaps,
+      flatObjectMetadataMaps,
+      flatViewMaps,
     },
     remainingFlatEntityMapsToValidate,
+    buildOptions,
   }: UniversalFlatEntityValidationArgs<
     typeof ALL_METADATA_NAME.navigationMenuItem
   >): FailedFlatEntityValidation<'navigationMenuItem', 'create'> {
     const validationResult = getEmptyFlatEntityValidationError({
       flatEntityMinimalInformation: {
         universalIdentifier: flatNavigationMenuItem.universalIdentifier,
+        name: flatNavigationMenuItem.name,
+        type: flatNavigationMenuItem.type,
       },
       metadataName: 'navigationMenuItem',
       type: 'create',
@@ -189,31 +213,31 @@ export class FlatNavigationMenuItemValidatorService {
       });
     }
 
-    const typeValidationErrors = this.validateNavigationMenuItemType({
-      type: flatNavigationMenuItem.type,
-      hasTargetRecordId: isDefined(flatNavigationMenuItem.targetRecordId),
-      hasTargetObjectMetadataId: isDefined(
-        flatNavigationMenuItem.targetObjectMetadataUniversalIdentifier,
-      ),
-      hasViewId: isDefined(flatNavigationMenuItem.viewUniversalIdentifier),
-      hasLink:
-        isDefined(flatNavigationMenuItem.link) &&
-        isNonEmptyString(flatNavigationMenuItem.link),
-      hasPageLayoutId: isDefined(
-        flatNavigationMenuItem.pageLayoutUniversalIdentifier,
-      ),
-      name: flatNavigationMenuItem.name,
-    });
+    validationResult.errors.push(
+      ...validateNavigationMenuItemTypeRequiredProperties({
+        flatNavigationMenuItem,
+      }),
+      ...this.getUnresolvedReferenceValidationErrors({
+        flatNavigationMenuItem,
+        flatObjectMetadataMaps,
+        flatViewMaps,
+        excludedViewReferenceUniversalIdentifiers:
+          buildOptions.excludedViewReferenceUniversalIdentifiers,
+      }),
+      ...validateNavigationMenuItemConditionalAvailability({
+        conditionalAvailability: this.getEffectiveNavigationMenuItem(
+          flatNavigationMenuItem,
+        ).conditionalAvailability,
+      }),
+    );
 
-    validationResult.errors.push(...typeValidationErrors);
-
-    if (isDefined(flatNavigationMenuItem.folderUniversalIdentifier)) {
+    if (isDefined(flatNavigationMenuItem.parentUniversalIdentifier)) {
       const circularDependencyErrors =
         this.getCircularDependencyValidationErrors({
           navigationMenuItemUniversalIdentifier:
             flatNavigationMenuItem.universalIdentifier,
-          folderUniversalIdentifier:
-            flatNavigationMenuItem.folderUniversalIdentifier,
+          parentUniversalIdentifier:
+            flatNavigationMenuItem.parentUniversalIdentifier,
           flatNavigationMenuItemMaps: optimisticFlatNavigationMenuItemMaps,
         });
 
@@ -222,12 +246,12 @@ export class FlatNavigationMenuItemValidatorService {
       }
 
       const referencedParentInOptimistic = findFlatEntityByUniversalIdentifier({
-        universalIdentifier: flatNavigationMenuItem.folderUniversalIdentifier,
+        universalIdentifier: flatNavigationMenuItem.parentUniversalIdentifier,
         flatEntityMaps: optimisticFlatNavigationMenuItemMaps,
       });
 
       const referencedParentInRemaining = findFlatEntityByUniversalIdentifier({
-        universalIdentifier: flatNavigationMenuItem.folderUniversalIdentifier,
+        universalIdentifier: flatNavigationMenuItem.parentUniversalIdentifier,
         flatEntityMaps: remainingFlatEntityMapsToValidate,
       });
 
@@ -241,6 +265,18 @@ export class FlatNavigationMenuItemValidatorService {
           userFriendlyMessage: msg`Parent navigation menu item not found`,
         });
       }
+
+      const referencedParent =
+        referencedParentInOptimistic ?? referencedParentInRemaining;
+
+      validationResult.errors.push(
+        ...validateNavigationMenuItemHierarchy({
+          type: flatNavigationMenuItem.type,
+          parentType: referencedParent?.type,
+          parentUniversalIdentifier: referencedParent?.universalIdentifier,
+          parentBuiltInSectionKey: referencedParent?.builtInSectionKey,
+        }),
+      );
     }
 
     return validationResult;
@@ -257,6 +293,8 @@ export class FlatNavigationMenuItemValidatorService {
     const validationResult = getEmptyFlatEntityValidationError({
       flatEntityMinimalInformation: {
         universalIdentifier: flatEntityToValidate.universalIdentifier,
+        name: flatEntityToValidate.name,
+        type: flatEntityToValidate.type,
       },
       metadataName: 'navigationMenuItem',
       type: 'delete',
@@ -295,6 +333,8 @@ export class FlatNavigationMenuItemValidatorService {
     const validationResult = getEmptyFlatEntityValidationError({
       flatEntityMinimalInformation: {
         universalIdentifier,
+        name: flatEntityUpdate.name ?? fromFlatNavigationMenuItem?.name,
+        type: flatEntityUpdate.type ?? fromFlatNavigationMenuItem?.type,
       },
       metadataName: 'navigationMenuItem',
       type: 'update',
@@ -325,38 +365,58 @@ export class FlatNavigationMenuItemValidatorService {
       ...flatEntityUpdate,
     };
 
-    const nameUpdate = flatEntityUpdate.name;
+    validationResult.errors.push(
+      ...validateNavigationMenuItemTypeRequiredProperties({
+        flatNavigationMenuItem: toFlatNavigationMenuItem,
+      }),
+    );
 
-    const typeValidationErrors = this.validateNavigationMenuItemType({
-      type: toFlatNavigationMenuItem.type,
-      hasTargetRecordId: isDefined(toFlatNavigationMenuItem.targetRecordId),
-      hasTargetObjectMetadataId: isDefined(
-        toFlatNavigationMenuItem.targetObjectMetadataUniversalIdentifier,
-      ),
-      hasViewId: isDefined(toFlatNavigationMenuItem.viewUniversalIdentifier),
-      hasLink: isNonEmptyString((toFlatNavigationMenuItem.link ?? '').trim()),
-      hasPageLayoutId: isDefined(
-        toFlatNavigationMenuItem.pageLayoutUniversalIdentifier,
-      ),
-      name: isDefined(nameUpdate) ? nameUpdate : toFlatNavigationMenuItem.name,
-    });
+    const effectiveConditionalAvailability =
+      this.getEffectiveNavigationMenuItem(
+        toFlatNavigationMenuItem,
+      ).conditionalAvailability;
 
-    validationResult.errors.push(...typeValidationErrors);
+    if (
+      !fastDeepEqual(
+        this.getEffectiveNavigationMenuItem(fromFlatNavigationMenuItem)
+          .conditionalAvailability,
+        effectiveConditionalAvailability,
+      )
+    ) {
+      validationResult.errors.push(
+        ...validateNavigationMenuItemConditionalAvailability({
+          conditionalAvailability: effectiveConditionalAvailability,
+        }),
+      );
+    }
 
-    const folderUniversalIdentifierUpdate =
-      flatEntityUpdate.folderUniversalIdentifier;
+    const parentUniversalIdentifierUpdate =
+      flatEntityUpdate.parentUniversalIdentifier;
 
-    if (!isDefined(folderUniversalIdentifierUpdate)) {
+    if (
+      isDefined(flatEntityUpdate.type) &&
+      flatEntityUpdate.type !== fromFlatNavigationMenuItem.type
+    ) {
+      validationResult.errors.push(
+        ...this.getTypeChangeValidationErrors({
+          toFlatNavigationMenuItem,
+          isParentUpdated: isDefined(parentUniversalIdentifierUpdate),
+          flatNavigationMenuItemMaps: optimisticFlatNavigationMenuItemMaps,
+        }),
+      );
+    }
+
+    if (!isDefined(parentUniversalIdentifierUpdate)) {
       return validationResult;
     }
 
-    const newFolderUniversalIdentifier = folderUniversalIdentifierUpdate;
+    const newParentUniversalIdentifier = parentUniversalIdentifierUpdate;
 
     const circularDependencyErrors = this.getCircularDependencyValidationErrors(
       {
         navigationMenuItemUniversalIdentifier:
           fromFlatNavigationMenuItem.universalIdentifier,
-        folderUniversalIdentifier: newFolderUniversalIdentifier,
+        parentUniversalIdentifier: newParentUniversalIdentifier,
         flatNavigationMenuItemMaps: optimisticFlatNavigationMenuItemMaps,
       },
     );
@@ -367,7 +427,7 @@ export class FlatNavigationMenuItemValidatorService {
 
     const referencedParentNavigationMenuItem =
       findFlatEntityByUniversalIdentifier({
-        universalIdentifier: newFolderUniversalIdentifier,
+        universalIdentifier: newParentUniversalIdentifier,
         flatEntityMaps: optimisticFlatNavigationMenuItemMaps,
       });
 
@@ -379,6 +439,26 @@ export class FlatNavigationMenuItemValidatorService {
       });
     }
 
+    validationResult.errors.push(
+      ...validateNavigationMenuItemHierarchy({
+        type: toFlatNavigationMenuItem.type,
+        parentType: referencedParentNavigationMenuItem?.type,
+        parentUniversalIdentifier:
+          referencedParentNavigationMenuItem?.universalIdentifier,
+        parentBuiltInSectionKey:
+          referencedParentNavigationMenuItem?.builtInSectionKey,
+      }),
+    );
+
     return validationResult;
+  }
+
+  private getEffectiveNavigationMenuItem(
+    navigationMenuItem: UniversalFlatNavigationMenuItem,
+  ): UniversalFlatNavigationMenuItem {
+    return resolveEffectiveFlatEntity({
+      metadataName: 'navigationMenuItem',
+      flatEntity: navigationMenuItem,
+    });
   }
 }

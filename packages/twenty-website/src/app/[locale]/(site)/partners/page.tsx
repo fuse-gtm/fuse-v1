@@ -1,4 +1,8 @@
-import { PartnerApplicationModalRoot } from '@/partner-application';
+import { msg } from '@lingui/core/macro';
+import { type ReactNode, Suspense } from 'react';
+
+import { ClientBriefModalRoot, GetMatchedButton } from '@/client-brief';
+import { TalkToUsButton } from '@/contact-cal';
 import { getCommunityStats } from '@/platform/community';
 import {
   getRouteI18n,
@@ -10,18 +14,42 @@ import {
   buildRouteMetadata,
   JsonLd,
 } from '@/platform/seo';
-import { CaseStudyPromo } from '@/sections/case-study-promo';
-import { Faq } from '@/sections/faq';
+import { PartnerFaq } from '@/sections/faq';
 import { Menu } from '@/sections/menu';
-import { PartnerHero } from '@/sections/partner-hero';
-import { PartnerSignoff } from '@/sections/partner-signoff';
-import { PartnerTestimonials } from '@/sections/testimonials';
-import { TrustedBy } from '@/sections/trusted-by';
+import { BrowseDirectoryButton } from '@/sections/partner-hero/BrowseDirectoryButton';
+import {
+  loadDirectoryPartners,
+  PartnersClosing,
+  PartnersDirectory,
+  PartnersHero,
+  PartnersServices,
+} from '@/sections/partners-directory';
 
 export const generateMetadata = buildRouteMetadata('partners');
 
-// Sections land in old-site order as their ports arrive.
-export default async function PartnerPage({
+export const dynamic = 'force-dynamic';
+
+type PartnersZoneProps = {
+  actions: ReactNode;
+};
+
+async function PartnersHeroZone({ actions }: PartnersZoneProps) {
+  const partners = await loadDirectoryPartners();
+
+  return <PartnersHero actions={actions} partners={partners} />;
+}
+
+type PartnersDirectoryZoneProps = {
+  matchCta: ReactNode;
+};
+
+async function PartnersDirectoryZone({ matchCta }: PartnersDirectoryZoneProps) {
+  const partners = await loadDirectoryPartners();
+
+  return <PartnersDirectory matchCta={matchCta} partners={partners} />;
+}
+
+export default async function PartnersPage({
   params,
 }: {
   params: Promise<LocaleRouteParams>;
@@ -30,10 +58,19 @@ export default async function PartnerPage({
     getRouteI18n(params),
     getCommunityStats(),
   ]);
+  const heroActions = (
+    <>
+      <BrowseDirectoryButton />
+      <GetMatchedButton label={msg`Get matched`} variant="outlined" />
+    </>
+  );
+  const matchCta = (
+    <GetMatchedButton label={msg`Get matched`} variant="filled" />
+  );
   const locale = resolveLocaleParam((await params).locale);
 
   return (
-    <PartnerApplicationModalRoot>
+    <ClientBriefModalRoot>
       <JsonLd
         data={buildBreadcrumbListJsonLd(
           [
@@ -43,18 +80,33 @@ export default async function PartnerPage({
           locale,
         )}
       />
-      <Menu communityStats={communityStats} />
+      <Menu communityStats={communityStats} scheme="muted" />
       <main>
-        <PartnerHero />
-        {/* TrustedBy + CaseStudyPromo form one continuous frame: the promo
-            `connectsUp` into the band, so this adjacency is load-bearing —
-            don't separate or reorder them. */}
-        <TrustedBy />
-        <CaseStudyPromo />
-        <PartnerTestimonials />
-        <PartnerSignoff />
-        <Faq />
+        <Suspense
+          fallback={<PartnersHero actions={heroActions} partners={[]} />}
+        >
+          <PartnersHeroZone actions={heroActions} />
+        </Suspense>
+        <PartnersServices />
+        <Suspense
+          fallback={
+            <PartnersDirectory isLoading matchCta={matchCta} partners={[]} />
+          }
+        >
+          <PartnersDirectoryZone matchCta={matchCta} />
+        </Suspense>
+        <PartnersClosing
+          action={<GetMatchedButton label={msg`Submit a brief`} />}
+        />
+        <PartnerFaq
+          actions={
+            <>
+              <GetMatchedButton label={msg`Get matched`} />
+              <TalkToUsButton label={msg`Talk to us`} variant="outlined" />
+            </>
+          }
+        />
       </main>
-    </PartnerApplicationModalRoot>
+    </ClientBriefModalRoot>
   );
 }

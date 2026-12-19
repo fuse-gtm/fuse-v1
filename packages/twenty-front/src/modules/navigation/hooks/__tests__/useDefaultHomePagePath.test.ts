@@ -1,5 +1,6 @@
 import { currentUserState } from '@/auth/states/currentUserState';
 import { currentUserWorkspaceState } from '@/auth/states/currentUserWorkspaceState';
+import { currentWorkspaceState } from '@/auth/states/currentWorkspaceState';
 import { metadataStoreState } from '@/metadata-store/states/metadataStoreState';
 import { useDefaultHomePagePath } from '@/navigation/hooks/useDefaultHomePagePath';
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
@@ -9,14 +10,14 @@ import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
 import { renderHook, waitFor } from '@testing-library/react';
 import { Provider as JotaiProvider } from 'jotai';
 import { createElement, useEffect, type ReactNode } from 'react';
+import { DEFAULT_VIEW_GROUP_LOAD_LIMIT } from 'twenty-shared/constants';
 import { AppPath, SettingsPath } from 'twenty-shared/types';
-import { getSettingsPath } from 'twenty-shared/utils';
+import { getSettingsPath, isDefined } from 'twenty-shared/utils';
 import {
   type NavigationMenuItem,
   NavigationMenuItemType,
-  ViewOpenRecordIn,
+  ViewKey,
   ViewType,
-  ViewVisibility,
 } from '~/generated-metadata/graphql';
 import { mockedUserData } from '~/testing/mock-data/users';
 import { getMockObjectMetadataItemOrThrow } from '~/testing/utils/getMockObjectMetadataItemOrThrow';
@@ -24,13 +25,20 @@ import { getTestEnrichedObjectMetadataItemsMock } from '~/testing/utils/getTestE
 import { setTestObjectMetadataItemsInMetadataStore } from '~/testing/utils/setTestObjectMetadataItemsInMetadataStore';
 import { setTestViewsInMetadataStore } from '~/testing/utils/setTestViewsInMetadataStore';
 
+let mockIsMobile = false;
+
+jest.mock('twenty-ui/utilities', () => ({
+  ...jest.requireActual('twenty-ui/utilities'),
+  useIsMobile: () => mockIsMobile,
+}));
+
 const Wrapper = ({ children }: { children: ReactNode }) =>
   createElement(JotaiProvider, { store: jotaiStore }, children);
 
 const buildObjectNavigationMenuItem = (
   objectNameSingular: string,
   position: number,
-  folderId?: string,
+  parentId?: string,
 ): NavigationMenuItem => ({
   __typename: 'NavigationMenuItem',
   id: `navigation-menu-item-${objectNameSingular}`,
@@ -38,7 +46,8 @@ const buildObjectNavigationMenuItem = (
   targetObjectMetadataId:
     getMockObjectMetadataItemOrThrow(objectNameSingular).id,
   position,
-  folderId,
+  parentId,
+  isActive: true,
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
 });
@@ -52,6 +61,26 @@ const buildFolderNavigationMenuItem = (
   type: NavigationMenuItemType.FOLDER,
   name: 'Folder',
   position,
+  isActive: true,
+  createdAt: '2024-01-01T00:00:00.000Z',
+  updatedAt: '2024-01-01T00:00:00.000Z',
+});
+
+const buildContainerNavigationMenuItem = ({
+  type,
+  id,
+  position,
+}: {
+  type: NavigationMenuItemType.TAB | NavigationMenuItemType.SECTION;
+  id: string;
+  position: number;
+}): NavigationMenuItem => ({
+  __typename: 'NavigationMenuItem',
+  id,
+  type,
+  name: id,
+  position,
+  isActive: true,
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
 });
@@ -65,6 +94,7 @@ const buildPageLayoutNavigationMenuItem = (
   type: NavigationMenuItemType.PAGE_LAYOUT,
   pageLayoutId,
   position,
+  isActive: true,
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
 });
@@ -75,6 +105,7 @@ const buildLinkNavigationMenuItem = (position: number): NavigationMenuItem => ({
   type: NavigationMenuItemType.LINK,
   link: 'https://example.com',
   position,
+  isActive: true,
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
 });
@@ -88,8 +119,37 @@ const buildViewNavigationMenuItem = (
   type: NavigationMenuItemType.VIEW,
   viewId,
   position,
+  isActive: true,
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
+});
+
+const buildCompanyView = (
+  id: string,
+  key: ViewKey | null,
+  position: number,
+) => ({
+  id,
+  name: 'Company view',
+  objectMetadataId: getMockObjectMetadataItemOrThrow('company').id,
+  type: ViewType.TABLE,
+  key,
+  isCompact: false,
+  viewFields: [],
+  viewFieldGroups: [],
+  viewGroups: [],
+  viewSorts: [],
+  viewFilters: [],
+  viewFilterGroups: [],
+  kanbanAggregateOperation: AggregateOperations.COUNT,
+  icon: '',
+  kanbanAggregateOperationFieldMetadataId: '',
+  position,
+  isPrivate: false,
+  createdByUserWorkspaceId: null,
+  shouldHideEmptyGroups: false,
+  groupLoadLimit: DEFAULT_VIEW_GROUP_LOAD_LIMIT,
+  isActive: true,
 });
 
 const renderHooks = ({
@@ -99,6 +159,7 @@ const renderHooks = ({
   objectMetadataItems = getTestEnrichedObjectMetadataItemsMock(),
   navigationMenuItems = [],
   withNavigationMenuItemsLoaded = true,
+  views,
 }: {
   withCurrentUser: boolean;
   withExistingView: boolean;
@@ -106,6 +167,7 @@ const renderHooks = ({
   objectMetadataItems?: EnrichedObjectMetadataItem[];
   navigationMenuItems?: NavigationMenuItem[];
   withNavigationMenuItemsLoaded?: boolean;
+  views?: Parameters<typeof setTestViewsInMetadataStore>[1];
 }) => {
   if (withObjectMetadataLoaded) {
     setTestObjectMetadataItemsInMetadataStore(jotaiStore, objectMetadataItems);
@@ -131,7 +193,9 @@ const renderHooks = ({
       );
 
       useEffect(() => {
-        if (withExistingView) {
+        if (isDefined(views)) {
+          setTestViewsInMetadataStore(jotaiStore, views);
+        } else if (withExistingView) {
           setTestViewsInMetadataStore(jotaiStore, [
             {
               id: 'viewId',
@@ -140,7 +204,6 @@ const renderHooks = ({
               type: ViewType.TABLE,
               key: null,
               isCompact: false,
-              openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
               viewFields: [],
               viewFieldGroups: [],
               viewGroups: [],
@@ -151,9 +214,10 @@ const renderHooks = ({
               icon: '',
               kanbanAggregateOperationFieldMetadataId: '',
               position: 0,
-              visibility: ViewVisibility.WORKSPACE,
+              isPrivate: false,
               createdByUserWorkspaceId: null,
               shouldHideEmptyGroups: false,
+              groupLoadLimit: DEFAULT_VIEW_GROUP_LOAD_LIMIT,
               isActive: true,
             },
           ]);
@@ -177,6 +241,11 @@ const renderHooks = ({
 };
 
 describe('useDefaultHomePagePath', () => {
+  afterEach(() => {
+    mockIsMobile = false;
+    jotaiStore.set(currentWorkspaceState.atom, null);
+  });
+
   it('should return proper path when no currentUser', async () => {
     const { result } = renderHooks({
       withCurrentUser: false,
@@ -219,6 +288,73 @@ describe('useDefaultHomePagePath', () => {
         buildObjectNavigationMenuItem('company', 0, 'folder-1'),
         buildObjectNavigationMenuItem('person', 1),
         buildFolderNavigationMenuItem('folder-1', 2),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual('/objects/people');
+    });
+  });
+  it('should redirect to the first item of a custom Home section when no item sits outside sections', async () => {
+    const { result } = renderHooks({
+      withCurrentUser: true,
+      withExistingView: false,
+      navigationMenuItems: [
+        buildContainerNavigationMenuItem({
+          type: NavigationMenuItemType.SECTION,
+          id: 'sales-section',
+          position: 0,
+        }),
+        buildObjectNavigationMenuItem('person', 0, 'sales-section'),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual('/objects/people');
+    });
+  });
+  it('should interleave Home sections and items by position', async () => {
+    const { result } = renderHooks({
+      withCurrentUser: true,
+      withExistingView: false,
+      navigationMenuItems: [
+        buildObjectNavigationMenuItem('person', 1),
+        buildContainerNavigationMenuItem({
+          type: NavigationMenuItemType.SECTION,
+          id: 'sales-section',
+          position: 0,
+        }),
+        buildObjectNavigationMenuItem('company', 0, 'sales-section'),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual('/objects/companies');
+    });
+  });
+  it('should follow the Home section order and skip tabs', async () => {
+    const { result } = renderHooks({
+      withCurrentUser: true,
+      withExistingView: false,
+      navigationMenuItems: [
+        buildContainerNavigationMenuItem({
+          type: NavigationMenuItemType.TAB,
+          id: 'other-tab',
+          position: 0,
+        }),
+        buildObjectNavigationMenuItem('opportunity', 0, 'other-tab'),
+        buildContainerNavigationMenuItem({
+          type: NavigationMenuItemType.SECTION,
+          id: 'second-section',
+          position: 2,
+        }),
+        buildObjectNavigationMenuItem('company', 0, 'second-section'),
+        buildContainerNavigationMenuItem({
+          type: NavigationMenuItemType.SECTION,
+          id: 'first-section',
+          position: 1,
+        }),
+        buildObjectNavigationMenuItem('person', 0, 'first-section'),
       ],
     });
 
@@ -278,6 +414,24 @@ describe('useDefaultHomePagePath', () => {
       expect(result.current.defaultHomePagePath).toEqual('/objects/companies');
     });
   });
+  it('should target the initial view rather than the index view when the menu has no object item', async () => {
+    const { result } = renderHooks({
+      withCurrentUser: true,
+      withExistingView: false,
+      navigationMenuItems: [],
+      views: [
+        buildCompanyView('index-view-id', ViewKey.INDEX, 0),
+        buildCompanyView('initial-view-id', null, 1),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual(
+        '/objects/companies?viewId=initial-view-id',
+      );
+    });
+  });
+
   it('should redirect to profile settings when there is no readable object', async () => {
     const { result } = renderHooks({
       withCurrentUser: true,
@@ -292,9 +446,7 @@ describe('useDefaultHomePagePath', () => {
       );
     });
   });
-  // Regression: during the post-login transition window object metadata may
-  // not yet be loaded. We must not redirect the user to /settings/profile
-  // (the genuine empty-fallback) until metadata has actually loaded.
+  // Metadata may not be loaded yet right after login; don't fall back to /settings/profile.
   it('should defer to AppPath.Index when currentUser is defined but object metadata is not loaded yet', async () => {
     const { result } = renderHooks({
       withCurrentUser: true,
@@ -311,6 +463,45 @@ describe('useDefaultHomePagePath', () => {
       withCurrentUser: true,
       withExistingView: false,
       navigationMenuItems: [buildObjectNavigationMenuItem('person', 0)],
+      withNavigationMenuItemsLoaded: false,
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual(AppPath.Index);
+    });
+  });
+  it('should return the mobile home page on mobile', async () => {
+    mockIsMobile = true;
+
+    const { result } = renderHooks({
+      withCurrentUser: true,
+      withExistingView: false,
+      navigationMenuItems: [buildObjectNavigationMenuItem('person', 0)],
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual(AppPath.Home);
+    });
+  });
+  it('should still return the sign in page on mobile when there is no currentUser', async () => {
+    mockIsMobile = true;
+    jotaiStore.set(currentUserState.atom, null);
+
+    const { result } = renderHooks({
+      withCurrentUser: false,
+      withExistingView: false,
+    });
+
+    await waitFor(() => {
+      expect(result.current.defaultHomePagePath).toEqual(AppPath.SignInUp);
+    });
+  });
+  it('should defer to AppPath.Index when object metadata is loaded but empty while navigation menu items are not loaded yet', async () => {
+    const { result } = renderHooks({
+      withCurrentUser: true,
+      withExistingView: false,
+      objectMetadataItems: [],
+      navigationMenuItems: [],
       withNavigationMenuItemsLoaded: false,
     });
 

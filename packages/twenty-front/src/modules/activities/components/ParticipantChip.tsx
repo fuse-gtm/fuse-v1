@@ -1,11 +1,15 @@
 import { styled } from '@linaria/react';
 import React from 'react';
 
+import { type EmailThreadMessageParticipant } from '@/activities/emails/types/EmailThreadMessageParticipant';
 import { getDisplayNameFromParticipant } from '@/activities/emails/utils/getDisplayNameFromParticipant';
-import { CoreObjectNameSingular } from 'twenty-shared/types';
+import { getEmailParticipantAvatarColorSeed } from '@/activities/emails/utils/getEmailParticipantAvatarColorSeed';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
 import { RecordChip } from '@/object-record/components/RecordChip';
-import { Avatar } from 'twenty-ui/data-display';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { getAbsoluteImageUrl } from '~/utils/image/getAbsoluteImageUrl';
+import { Avatar } from 'twenty-ui/primitives/data-display';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledAvatarContainer = styled.span`
   margin-right: ${themeCssVariables.spacing[1]};
@@ -44,7 +48,7 @@ export const ParticipantChip = ({
   variant = 'default',
   className,
 }: {
-  participant: any;
+  participant: EmailThreadMessageParticipant;
   variant?: ParticipantChipVariant;
   className?: string;
 }) => {
@@ -59,9 +63,9 @@ export const ParticipantChip = ({
 
   return (
     <StyledContainer className={className}>
-      {person ? (
+      {isDefined(person) ? (
         <RecordChip
-          objectNameSingular={CoreObjectNameSingular.Person}
+          objectNameSingular={StandardObjectNameSingular.Person}
           record={person}
           isBold={variant === 'bold'}
         />
@@ -69,9 +73,10 @@ export const ParticipantChip = ({
         <StyledChip>
           <StyledAvatarContainer>
             <Avatar
-              avatarUrl={avatarUrl}
-              type="rounded"
-              placeholder={displayName}
+              src={getAbsoluteImageUrl(avatarUrl)}
+              shape="circle"
+              name={displayName}
+              colorSeed={getEmailParticipantAvatarColorSeed(participant)}
               size="sm"
             />
           </StyledAvatarContainer>

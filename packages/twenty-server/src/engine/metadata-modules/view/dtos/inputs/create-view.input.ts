@@ -12,19 +12,21 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import { DEFAULT_VIEW_GROUP_LOAD_LIMIT } from 'twenty-shared/constants';
 import {
   AggregateOperations,
   ViewCalendarLayout,
   ViewOpenRecordIn,
   ViewKey,
+  ViewPresetFilter,
   ViewType,
-  ViewVisibility,
 } from 'twenty-shared/types';
 
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 import { IsValidMetadataName } from 'src/engine/decorators/metadata/is-valid-metadata-name.decorator';
 import { KANBAN_COLUMN_MAX_WIDTH } from 'src/engine/metadata-modules/view/constants/kanban-column-max-width.constant';
 import { KANBAN_COLUMN_MIN_WIDTH } from 'src/engine/metadata-modules/view/constants/kanban-column-min-width.constant';
+import { VIEW_OPEN_RECORD_IN_DEPRECATION } from 'src/engine/metadata-modules/view/constants/view-open-record-in-deprecation.constant';
 
 @InputType()
 export class CreateViewInput {
@@ -63,13 +65,18 @@ export class CreateViewInput {
 
   @IsOptional()
   @IsBoolean()
-  @Field({ nullable: true, defaultValue: false })
+  @Field({ nullable: true })
   isCompact?: boolean;
 
   @IsOptional()
   @IsBoolean()
   @Field({ nullable: true, defaultValue: false })
   shouldHideEmptyGroups?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  @Field({ nullable: true, defaultValue: false })
+  shouldDisplayGroupsAsTabs?: boolean;
 
   @IsOptional()
   @IsInt()
@@ -79,9 +86,17 @@ export class CreateViewInput {
   kanbanColumnWidth?: number;
 
   @IsOptional()
+  @Field(() => Int, {
+    nullable: true,
+    defaultValue: DEFAULT_VIEW_GROUP_LOAD_LIMIT,
+  })
+  groupLoadLimit?: number;
+
+  @IsOptional()
   @IsEnum(ViewOpenRecordIn)
   @Field(() => ViewOpenRecordIn, {
     nullable: true,
+    description: `Deprecated: ${VIEW_OPEN_RECORD_IN_DEPRECATION}`,
     defaultValue: ViewOpenRecordIn.SIDE_PANEL,
   })
   openRecordIn?: ViewOpenRecordIn;
@@ -102,6 +117,11 @@ export class CreateViewInput {
   anyFieldFilterValue?: string;
 
   @IsOptional()
+  @IsEnum(ViewPresetFilter)
+  @Field(() => ViewPresetFilter, { nullable: true })
+  presetFilter?: ViewPresetFilter;
+
+  @IsOptional()
   @IsEnum(ViewCalendarLayout)
   @Field(() => ViewCalendarLayout, { nullable: true })
   calendarLayout?: ViewCalendarLayout;
@@ -114,14 +134,22 @@ export class CreateViewInput {
   @IsOptional()
   @IsUUID()
   @Field(() => UUIDScalarType, { nullable: true })
+  calendarEndFieldMetadataId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  @Field(() => UUIDScalarType, { nullable: true })
+  listPinnedFieldMetadataId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  @Field(() => UUIDScalarType, { nullable: true })
   mainGroupByFieldMetadataId?: string;
 
   @IsOptional()
-  @IsEnum(ViewVisibility)
-  @Field(() => ViewVisibility, {
-    nullable: true,
-  })
-  visibility?: ViewVisibility;
+  @IsBoolean()
+  @Field(() => Boolean, { nullable: true })
+  isPrivate?: boolean;
 
   @HideField()
   universalIdentifier?: string;

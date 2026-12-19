@@ -1,6 +1,5 @@
 import { Field, InputType } from '@nestjs/graphql';
 
-import { Type } from 'class-transformer';
 import {
   IsEnum,
   IsNotEmpty,
@@ -8,17 +7,12 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  ValidateNested,
 } from 'class-validator';
 import { GraphQLJSON } from 'graphql-type-json';
-import {
-  PageLayoutWidgetConditionalDisplay,
-  PageLayoutWidgetPosition,
-} from 'twenty-shared/types';
+import { ConditionalEvaluationNode } from 'twenty-shared/conditional-evaluation';
+import { PageLayoutWidgetPosition, WidgetType } from 'twenty-shared/types';
 
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
-import { GridPositionInput } from 'src/engine/metadata-modules/page-layout-widget/dtos/inputs/grid-position.input';
-import { WidgetType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-type.enum';
 import { AllPageLayoutWidgetConfiguration } from 'src/engine/metadata-modules/page-layout-widget/types/all-page-layout-widget-configuration.type';
 
 @InputType()
@@ -48,12 +42,6 @@ export class UpdatePageLayoutWidgetWithIdInput {
   @IsOptional()
   objectMetadataId: string | null;
 
-  @Field(() => GridPositionInput, {})
-  @ValidateNested()
-  @Type(() => GridPositionInput)
-  @IsNotEmpty()
-  gridPosition: GridPositionInput;
-
   @Field(() => GraphQLJSON, { nullable: true })
   @IsObject()
   @IsOptional()
@@ -67,10 +55,5 @@ export class UpdatePageLayoutWidgetWithIdInput {
   @Field(() => GraphQLJSON, { nullable: true })
   @IsObject()
   @IsOptional()
-  conditionalDisplay?: PageLayoutWidgetConditionalDisplay | null;
-
-  @Field(() => String, { nullable: true })
-  @IsString()
-  @IsOptional()
-  conditionalAvailabilityExpression?: string | null;
+  conditionalAvailability?: ConditionalEvaluationNode | null;
 }

@@ -1,5 +1,5 @@
 import { FieldMetadataType } from '@/types/FieldMetadataType';
-import { type RecordOutputSchemaV2 } from '../../types/output-schema.type';
+import { type RecordOutputSchemaV2 } from '../../types/OutputSchema';
 import { searchVariableInOutputSchema } from '../search-variable-in-output-schema';
 
 const searchVariableThroughRecordOutputSchema = ({
@@ -52,7 +52,6 @@ describe('searchVariableInOutputSchema - record output schema', () => {
           },
         },
       },
-      // Record field (nested record)
       owner: {
         isLeaf: false,
         label: 'Owner',
@@ -153,6 +152,7 @@ describe('searchVariableInOutputSchema - record output schema', () => {
         variableType: undefined,
         fieldMetadataId: undefined,
         compositeFieldSubFieldName: undefined,
+        objectMetadataId: 'company-metadata-id',
       });
     });
 
@@ -169,6 +169,27 @@ describe('searchVariableInOutputSchema - record output schema', () => {
         variablePathLabel: 'Create Company > Owner > Owner Person',
         variableType: undefined,
         fieldMetadataId: undefined,
+        compositeFieldSubFieldName: undefined,
+        objectMetadataId: 'person-metadata-id',
+      });
+    });
+  });
+
+  describe('PICK_RECORD routing', () => {
+    it('routes a Pick Record output variable through the record schema', () => {
+      const result = searchVariableInOutputSchema({
+        schema: mockRecordSchema,
+        stepType: 'PICK_RECORD',
+        stepName: 'Pick Company',
+        rawVariableName: '{{step1.name}}',
+        isFullRecord: false,
+      });
+
+      expect(result).toEqual({
+        variableLabel: 'Company Name',
+        variablePathLabel: 'Pick Company > Company Name',
+        variableType: FieldMetadataType.TEXT,
+        fieldMetadataId: 'company-name-metadata-id',
         compositeFieldSubFieldName: undefined,
       });
     });

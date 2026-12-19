@@ -3,3 +3,5 @@
 **/node_modules
 .nx/cache
 packages/twenty-server/.env
+packages/twenty-docker/.env
+packages/twenty-docker/.env.*

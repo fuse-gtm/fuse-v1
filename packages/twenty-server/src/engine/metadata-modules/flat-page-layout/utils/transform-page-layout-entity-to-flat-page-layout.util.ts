@@ -65,6 +65,8 @@ export const transformPageLayoutEntityToFlatPageLayout = ({
     type: pageLayoutEntity.type,
     objectMetadataId: pageLayoutEntity.objectMetadataId,
     isSystemSideEffect: pageLayoutEntity.isSystemSideEffect,
+    isFirstTabPinned: pageLayoutEntity.isFirstTabPinned,
+    width: pageLayoutEntity.width,
     workspaceId: pageLayoutEntity.workspaceId,
     universalIdentifier: pageLayoutEntity.universalIdentifier,
     applicationId: pageLayoutEntity.applicationId,
@@ -76,6 +78,16 @@ export const transformPageLayoutEntityToFlatPageLayout = ({
     tabUniversalIdentifiers: pageLayoutEntity.tabs.map(
       (tab) => tab.universalIdentifier,
     ),
+    filterIds: pageLayoutEntity.filters.map((filter) => filter.id),
+    filterUniversalIdentifiers: pageLayoutEntity.filters.map(
+      (filter) => filter.universalIdentifier,
+    ),
+    navigationMenuItemIds:
+      pageLayoutEntity.navigationMenuItems?.map(({ id }) => id) ?? [],
+    navigationMenuItemUniversalIdentifiers:
+      pageLayoutEntity.navigationMenuItems?.map(
+        ({ universalIdentifier }) => universalIdentifier,
+      ) ?? [],
     defaultTabToFocusOnMobileAndSidePanelUniversalIdentifier,
   };
 };

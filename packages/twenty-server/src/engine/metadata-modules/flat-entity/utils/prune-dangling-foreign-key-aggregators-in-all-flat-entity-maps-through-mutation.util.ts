@@ -5,7 +5,6 @@ import {
 import { isDefined } from 'twenty-shared/utils';
 
 import { ALL_ONE_TO_MANY_METADATA_RELATIONS } from 'src/engine/metadata-modules/flat-entity/constant/all-one-to-many-metadata-relations.constant';
-import { type AllFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-maps.type';
 import { type SyncableFlatEntity } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-from.type';
 import { type FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
 import { getMetadataFlatEntityMapsKey } from 'src/engine/metadata-modules/flat-entity/utils/get-metadata-flat-entity-maps-key.util';
@@ -74,35 +73,48 @@ export const pruneDanglingForeignKeyAggregatorsInAllFlatEntityMapsThroughMutatio
   ({
     allFlatEntityMapsToMutate,
   }: {
-    allFlatEntityMapsToMutate: AllFlatEntityMaps;
+    allFlatEntityMapsToMutate: Partial<LooseAllFlatEntityMaps>;
   }): void => {
-    const looseAllFlatEntityMaps =
-      allFlatEntityMapsToMutate as unknown as LooseAllFlatEntityMaps;
+    const looseAllFlatEntityMaps = allFlatEntityMapsToMutate;
 
     for (const metadataName of Object.values(ALL_METADATA_NAME)) {
+      const parentFlatEntityMaps =
+        looseAllFlatEntityMaps[getMetadataFlatEntityMapsKey(metadataName)];
+
+      if (!isDefined(parentFlatEntityMaps)) {
+        continue;
+      }
+
       const oneToManyRelations = Object.values(
         ALL_ONE_TO_MANY_METADATA_RELATIONS[metadataName],
       ) as OneToManyRelation[];
 
       const aggregatorsWithChildIdentifiers: OneToManyAggregatorWithChildIdentifiers[] =
-        oneToManyRelations.filter(isDefined).map((relation) => ({
-          aggregatorProperty: relation.universalFlatEntityForeignKeyAggregator,
-          childUniversalIdentifiers: new Set(
-            Object.keys(
-              looseAllFlatEntityMaps[
-                getMetadataFlatEntityMapsKey(relation.metadataName)
-              ].byUniversalIdentifier,
-            ),
-          ),
-        }));
+        oneToManyRelations.filter(isDefined).flatMap((relation) => {
+          const childFlatEntityMaps =
+            looseAllFlatEntityMaps[
+              getMetadataFlatEntityMapsKey(relation.metadataName)
+            ];
+
+          const childUniversalIdentifiers = isDefined(childFlatEntityMaps)
+            ? new Set(Object.keys(childFlatEntityMaps.byUniversalIdentifier))
+            : new Set<string>();
+
+          return [
+            {
+              aggregatorProperty:
+                relation.universalFlatEntityForeignKeyAggregator,
+              childUniversalIdentifiers,
+            },
+          ];
+        });
 
       if (aggregatorsWithChildIdentifiers.length === 0) {
         continue;
       }
 
       const flatEntityByUniversalIdentifier =
-        looseAllFlatEntityMaps[getMetadataFlatEntityMapsKey(metadataName)]
-          .byUniversalIdentifier;
+        parentFlatEntityMaps.byUniversalIdentifier;
 
       for (const [universalIdentifier, parentFlatEntity] of Object.entries(
         flatEntityByUniversalIdentifier,

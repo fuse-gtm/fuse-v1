@@ -1,19 +1,21 @@
 import { type PageLayoutTab } from '@/page-layout/types/PageLayoutTab';
-import { buildWidgetVisibilityContext } from '@/page-layout/utils/buildWidgetVisibilityContext';
+import { type WidgetVisibilityContext } from '@/page-layout/types/WidgetVisibilityContext';
 import { filterVisibleWidgets } from '@/page-layout/utils/filterVisibleWidgets';
+import { evaluateConditionalEvaluationNode } from 'twenty-shared/conditional-evaluation';
+import { type ExpressionFieldDescriptor } from 'twenty-shared/types';
 
 type GetTabsWithVisibleWidgetsParams = {
   tabs: PageLayoutTab[];
-  isMobile: boolean;
-  isInSidePanel: boolean;
   isEditMode: boolean;
+  context: WidgetVisibilityContext;
+  fields?: ExpressionFieldDescriptor[];
 };
 
 export const getTabsWithVisibleWidgets = ({
   tabs,
-  isMobile,
-  isInSidePanel,
   isEditMode,
+  context,
+  fields,
 }: GetTabsWithVisibleWidgetsParams): PageLayoutTab[] => {
   const activeTabs = tabs.filter((tab) => tab.isActive);
 
@@ -21,11 +23,17 @@ export const getTabsWithVisibleWidgets = ({
     return activeTabs;
   }
 
-  const context = buildWidgetVisibilityContext({ isMobile, isInSidePanel });
+  const tabsAllowedByTheirRule = activeTabs.filter((tab) =>
+    evaluateConditionalEvaluationNode({
+      node: tab.conditionalAvailability,
+      context,
+      fields,
+    }),
+  );
 
-  const tabsWithFilteredWidgets = activeTabs.map((tab) => ({
+  const tabsWithFilteredWidgets = tabsAllowedByTheirRule.map((tab) => ({
     ...tab,
-    widgets: filterVisibleWidgets({ widgets: tab.widgets, context }),
+    widgets: filterVisibleWidgets({ widgets: tab.widgets, context, fields }),
   }));
 
   const tabsWithVisibleWidgets = tabsWithFilteredWidgets.filter(

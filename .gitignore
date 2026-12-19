@@ -1,9 +1,18 @@
 **/**/.env
+/packages/twenty-docker/.env.fuse-*
+!/packages/twenty-docker/.env.fuse-prod.example
+/packages/twenty-docker/.env.bak.*
 .DS_Store
 /.idea
 .claude/*
 !.claude/settings.json
-.cursor/debug-*.log
+!.claude/skills/
+!.claude/hillclimb/
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/trajectory/
+.claude/hillclimb/**/progress.txt
+.claude/hillclimb/**/baseline/ref/
 **/**/node_modules/
 .cache
 
@@ -14,6 +23,7 @@
 .nx/cache
 .nx/workspace-data
 .nx/nxw.js
+.nx/migrate-runs
 
 .pnp.*
 .yarn/*
@@ -60,3 +70,13 @@ output/playwright/
 screenshots/
 !**/public/screenshots/
 !**/assets/screenshots/
+
+# local graphify knowledge-graph output (never commit)
+**/graphify-out/
+
+# Local scratch scripts
+/.verify*.mjs
+/.shot*.mjs
+/.diag*.mjs
+/.compare*.mjs
+/.narrow*.mjs

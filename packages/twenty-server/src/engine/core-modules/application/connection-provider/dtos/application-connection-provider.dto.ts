@@ -1,10 +1,12 @@
 import { Field, ObjectType } from '@nestjs/graphql';
 
-import { IDField } from '@ptc-org/nestjs-query-graphql';
-
-import { type ConnectionProviderType } from 'twenty-shared/application';
+import {
+  type ConnectionProviderScope,
+  type ConnectionProviderType,
+} from 'twenty-shared/application';
 
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
+import { ConnectionProviderScopeEnum } from 'src/engine/core-modules/application/connection-provider/dtos/connection-provider-scope.enum';
 
 @ObjectType('ApplicationConnectionProviderOAuthConfig')
 export class ApplicationConnectionProviderOAuthConfigDTO {
@@ -20,7 +22,7 @@ export class ApplicationConnectionProviderOAuthConfigDTO {
 
 @ObjectType('ApplicationConnectionProvider')
 export class ApplicationConnectionProviderDTO {
-  @IDField(() => UUIDScalarType)
+  @Field(() => UUIDScalarType)
   id: string;
 
   @Field()
@@ -36,6 +38,14 @@ export class ApplicationConnectionProviderDTO {
 
   @Field()
   displayName: string;
+
+  @Field(() => ConnectionProviderScopeEnum)
+  scope: ConnectionProviderScope;
+
+  logo: string | null;
+
+  @Field()
+  hasConnectionCheck: boolean;
 
   @Field(() => ApplicationConnectionProviderOAuthConfigDTO, { nullable: true })
   oauth: ApplicationConnectionProviderOAuthConfigDTO | null;

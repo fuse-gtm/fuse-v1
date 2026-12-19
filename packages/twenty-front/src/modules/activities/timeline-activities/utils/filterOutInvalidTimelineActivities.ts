@@ -1,13 +1,19 @@
-import { type TimelineActivity } from '@/activities/timeline-activities/types/TimelineActivity';
+import { type FilterableTimelineActivity } from '@/activities/timeline-activities/types/FilterableTimelineActivity';
+import { type TimelineActivityTypeMaps } from '@/activities/timeline-activities/types/TimelineActivityTypeMaps';
 import { findFieldMetadataItemByDiffKey } from '@/activities/timeline-activities/utils/findFieldMetadataItemByDiffKey';
+import { getTimelineActivityAction } from '@/activities/timeline-activities/utils/getTimelineActivityAction';
+import { getTimelineActivityLinkedObjectMetadataItem } from '@/activities/timeline-activities/utils/getTimelineActivityLinkedObjectMetadataItem';
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
-const keepActivityWithReadableDiff = (
-  timelineActivity: TimelineActivity,
+const keepActivityWithReadableDiff = <
+  TTimelineActivity extends FilterableTimelineActivity,
+>(
+  timelineActivity: TTimelineActivity,
   readableFields: FieldMetadataItem[],
-): TimelineActivity | undefined => {
+): TTimelineActivity | undefined => {
   const validDiffEntries = Object.entries(
     timelineActivity.properties?.diff ?? {},
   ).filter(([diffKey]) =>
@@ -27,38 +33,45 @@ const keepActivityWithReadableDiff = (
   };
 };
 
-export const filterOutInvalidTimelineActivities = (
-  timelineActivities: TimelineActivity[],
+export const filterOutInvalidTimelineActivities = <
+  TTimelineActivity extends FilterableTimelineActivity,
+>(
+  timelineActivities: TTimelineActivity[],
   mainObjectSingularName: string,
   objectMetadataItems: EnrichedObjectMetadataItem[],
-): TimelineActivity[] => {
+  timelineActivityTypeMaps: TimelineActivityTypeMaps,
+): TTimelineActivity[] => {
   const mainObjectMetadataItem = objectMetadataItems.find(
     (objectMetadataItem) =>
       objectMetadataItem.nameSingular === mainObjectSingularName,
   );
 
   if (!isDefined(mainObjectMetadataItem)) {
-    throw new Error('Object metadata item not found');
+    throw new Error(doNotTranslate('Object metadata item not found'));
   }
 
   return timelineActivities
     .map((timelineActivity) => {
-      const [objectName, action] = timelineActivity.name.split('.');
+      const linkedObjectMetadataItem =
+        getTimelineActivityLinkedObjectMetadataItem({
+          timelineActivity,
+          timelineActivityTypeMaps,
+          objectMetadataItems,
+        });
 
-      if (objectName.startsWith('linked-')) {
+      const action = getTimelineActivityAction(
+        timelineActivity,
+        timelineActivityTypeMaps,
+      );
+
+      if (isDefined(linkedObjectMetadataItem)) {
         if (!isDefined(timelineActivity.properties?.diff)) {
           return timelineActivity;
         }
 
-        const linkedObjectMetadataItem = objectMetadataItems.find(
-          (objectMetadataItem) =>
-            objectMetadataItem.nameSingular ===
-            objectName.replace('linked-', ''),
-        );
-
         return keepActivityWithReadableDiff(
           timelineActivity,
-          linkedObjectMetadataItem?.readableFields ?? [],
+          linkedObjectMetadataItem.readableFields ?? [],
         );
       }
 

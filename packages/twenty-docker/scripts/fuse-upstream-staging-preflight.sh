@@ -124,11 +124,20 @@ fi
 
 require_non_placeholder TWENTY_IMAGE
 require_non_placeholder SERVER_URL
-require_non_placeholder APP_SECRET
+require_non_placeholder FRONTEND_URL
+if [ -n "${ENCRYPTION_KEY:-}" ]; then
+  require_non_placeholder ENCRYPTION_KEY
+else
+  require_non_placeholder APP_SECRET
+fi
 require_non_placeholder PG_DATABASE_PASSWORD
 
-if [[ "$SERVER_URL" != https://* ]] && [ "$ALLOW_HTTP_STAGING" != "true" ]; then
-  fail "SERVER_URL must use https for staging."
+if [[ "$SERVER_URL" != https://* || "$FRONTEND_URL" != https://* ]] && [ "$ALLOW_HTTP_STAGING" != "true" ]; then
+  fail "SERVER_URL and FRONTEND_URL must use https for staging."
+fi
+
+if [[ "${FRONTEND_URL#*://}" == "${DEFAULT_SUBDOMAIN:-app}."* ]]; then
+  fail "FRONTEND_URL must be the base domain. Twenty prepends DEFAULT_SUBDOMAIN for multi-workspace URLs."
 fi
 
 if [[ "$TWENTY_IMAGE" == *":partner-os-"* ]] && [ "$ALLOW_PARTNER_OS_IMAGE_TAG" != "true" ]; then
@@ -144,14 +153,8 @@ require_exact_bool VERIFY_PUBLIC_URL true
 require_exact_bool IS_CONFIG_VARIABLES_IN_DB_ENABLED false
 require_exact_bool TELEMETRY_ENABLED false
 require_exact_bool ANALYTICS_ENABLED false
-require_exact_bool AI_TELEMETRY_ENABLED false
 require_exact_bool ALLOW_REQUESTS_TO_TWENTY_ICONS false
-require_exact_bool COMPANY_ENRICHMENT_ENABLED false
-require_exact_value_lower COMPANY_ENRICHMENT_PROVIDER none
-require_exact_bool MARKETPLACE_REMOTE_FETCH_ENABLED false
-require_exact_bool ADMIN_VERSION_CHECK_ENABLED false
-require_exact_bool HELP_CENTER_SEARCH_ENABLED false
-require_exact_value_lower HELP_CENTER_SEARCH_PROVIDER none
+require_exact_bool MARKETPLACE_CATALOG_SYNC_CRON_ENABLED false
 require_exact_value_lower SUPPORT_DRIVER none
 
 case "${STORAGE_TYPE:-local}" in
@@ -186,8 +189,14 @@ if [ "$RUN_APP_VALIDATORS" = "true" ]; then
   require_file packages/twenty-apps/internal/fuse-partner-core/package.json
   require_file packages/twenty-apps/internal/fuse-agency-partner-program/package.json
 
-  yarn fuse:partner-core:validate
-  yarn fuse:agency-partner:validate
+  for app in fuse-partner-core fuse-agency-partner-program; do
+    (
+      cd "packages/twenty-apps/internal/$app"
+      yarn typecheck
+      yarn test:unit
+      yarn build
+    )
+  done
 else
   warn "Skipping Fuse app package validation (RUN_APP_VALIDATORS=false). Run validators in repo CI before deploy."
 fi

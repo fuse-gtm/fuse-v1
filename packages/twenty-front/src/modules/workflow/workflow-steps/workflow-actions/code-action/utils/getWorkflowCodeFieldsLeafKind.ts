@@ -1,4 +1,4 @@
-import { isNonEmptyArray } from '@sniptt/guards';
+import { isNonEmptyArray, isNonEmptyString } from '@sniptt/guards';
 import {
   isRecordArraySchema,
   isRecordObjectSchema,
@@ -8,8 +8,12 @@ import { isDefined } from 'twenty-shared/utils';
 import { type InputSchemaProperty } from 'twenty-shared/workflow';
 
 type WorkflowCodeFieldsLeafKind =
+  | 'array'
   | 'boolean'
+  | 'connection'
   | 'enum'
+  | 'enum-array'
+  | 'files'
   | 'number'
   | 'record'
   | 'record-array'
@@ -22,6 +26,10 @@ export const getWorkflowCodeFieldsLeafKind = (
     return 'text';
   }
 
+  if (property.type === 'files') {
+    return 'files';
+  }
+
   if (isRecordObjectSchema(property)) {
     return 'record';
   }
@@ -30,11 +38,26 @@ export const getWorkflowCodeFieldsLeafKind = (
     return 'record-array';
   }
 
+  if (property.type === 'string' && property.format === 'connection') {
+    return 'connection';
+  }
+
   if (
     (property.type === 'string' || property.type === FieldMetadataType.TEXT) &&
-    isNonEmptyArray(property.enum)
+    (isNonEmptyArray(property.enum) ||
+      isNonEmptyString(property.optionsLogicFunctionUniversalIdentifier))
   ) {
     return 'enum';
+  }
+
+  if (property.type === 'array' || property.type === FieldMetadataType.ARRAY) {
+    const itemKind = getWorkflowCodeFieldsLeafKind(property.items);
+
+    if (itemKind === 'enum') {
+      return 'enum-array';
+    }
+
+    return 'array';
   }
 
   switch (property.type) {

@@ -1,28 +1,34 @@
 import { usePageLayoutContentContext } from '@/page-layout/contexts/PageLayoutContentContext';
+import { isWidgetHighlightedByDashboardFilterComponentFamilySelector } from '@/page-layout/dashboard-filters/states/selectors/isWidgetHighlightedByDashboardFilterComponentFamilySelector';
 import { useCurrentPageLayoutOrThrow } from '@/page-layout/hooks/useCurrentPageLayoutOrThrow';
 import { useDeletePageLayoutWidget } from '@/page-layout/hooks/useDeletePageLayoutWidget';
 import { useIsPageLayoutInEditMode } from '@/page-layout/hooks/useIsPageLayoutInEditMode';
+import { useIsSideColumnContext } from '@/page-layout/hooks/useIsSideColumnContext';
 import { pageLayoutDraggingWidgetIdComponentState } from '@/page-layout/states/pageLayoutDraggingWidgetIdComponentState';
 import { pageLayoutEditingWidgetIdComponentState } from '@/page-layout/states/pageLayoutEditingWidgetIdComponentState';
 import { pageLayoutResizingWidgetIdComponentState } from '@/page-layout/states/pageLayoutResizingWidgetIdComponentState';
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
-import { useIsCurrentWidgetLastOfTab } from '@/page-layout/widgets/hooks/useIsCurrentWidgetLastOfTab';
-import { useIsInPinnedTab } from '@/page-layout/widgets/hooks/useIsInPinnedTab';
 import { useWidgetPermissions } from '@/page-layout/widgets/hooks/useWidgetPermissions';
 import { widgetCardHoveredComponentFamilyState } from '@/page-layout/widgets/states/widgetCardHoveredComponentFamilyState';
 import { getWidgetCardVariant } from '@/page-layout/widgets/utils/getWidgetCardVariant';
+import { getWidgetHeaderActionDefinition } from '@/page-layout/widgets/utils/getWidgetHeaderActionDefinition';
 import { useOpenWidgetSettingsInSidePanel } from '@/side-panel/hooks/useOpenWidgetSettingsInSidePanel';
-import { useLayoutRenderingContext } from '@/ui/layout/contexts/LayoutRenderingContext';
-import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
+import { useAtomComponentFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilySelectorValue';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useSetAtomComponentFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentFamilyState';
 import { type MouseEvent } from 'react';
-import {
-  PageLayoutTabLayoutMode,
-  WidgetType,
-} from '~/generated-metadata/graphql';
+import { isDefined } from 'twenty-shared/utils';
+import { WidgetType } from '~/generated-metadata/graphql';
 
-export const useWidgetRendererState = (widget: PageLayoutWidget) => {
+type UseWidgetRendererStateParams = {
+  widget: PageLayoutWidget;
+  hasSectionedContent: boolean;
+};
+
+export const useWidgetRendererState = ({
+  widget,
+  hasSectionedContent,
+}: UseWidgetRendererStateParams) => {
   const { deletePageLayoutWidget } = useDeletePageLayoutWidget();
   const { openWidgetSettingsInSidePanel } = useOpenWidgetSettingsInSidePanel();
 
@@ -40,29 +46,42 @@ export const useWidgetRendererState = (widget: PageLayoutWidget) => {
     pageLayoutEditingWidgetIdComponentState,
   );
 
+  const isHighlightedByDashboardFilter = useAtomComponentFamilySelectorValue(
+    isWidgetHighlightedByDashboardFilterComponentFamilySelector,
+    widget.id,
+  );
+
   const isEditing = pageLayoutEditingWidgetId === widget.id;
   const isDragging = pageLayoutDraggingWidgetId === widget.id;
   const isResizing = pageLayoutResizingWidgetId === widget.id;
+  const isHighlighted =
+    isPageLayoutInEditMode && isHighlightedByDashboardFilter;
 
   const { hasAccess, restriction } = useWidgetPermissions(widget);
 
-  const { layoutMode } = usePageLayoutContentContext();
-  const { isInPinnedTab } = useIsInPinnedTab();
-  const { isInSidePanel } = useLayoutRenderingContext();
-  const isMobile = useIsMobile();
+  const { isSideColumnContext } = useIsSideColumnContext();
+
+  const { presentation } = usePageLayoutContentContext();
 
   const { currentPageLayout } = useCurrentPageLayoutOrThrow();
 
-  const isLastWidget = useIsCurrentWidgetLastOfTab(widget.id);
-
   const isHeaderHiddenInViewMode =
     widget.type === WidgetType.STANDALONE_RICH_TEXT ||
-    widget.type === WidgetType.EMAIL_THREAD;
+    widget.type === WidgetType.EMAIL_THREAD ||
+    widget.type === WidgetType.MESSAGE_CAMPAIGN_BODY ||
+    widget.type === WidgetType.MESSAGE_CAMPAIGN_DETAILS ||
+    widget.type === WidgetType.WORKFLOW ||
+    widget.type === WidgetType.WORKFLOW_VERSION ||
+    widget.type === WidgetType.WORKFLOW_RUN ||
+    widget.type === WidgetType.CHAT ||
+    hasSectionedContent;
   const hideHeaderInViewMode =
     isHeaderHiddenInViewMode && !isPageLayoutInEditMode;
 
+  const hasHeaderAction = isDefined(getWidgetHeaderActionDefinition(widget));
+
   const showHeader =
-    layoutMode !== PageLayoutTabLayoutMode.CANVAS && !hideHeaderInViewMode;
+    presentation === 'solo' ? hasHeaderAction : !hideHeaderInViewMode;
 
   const handleClick = () => {
     openWidgetSettingsInSidePanel({
@@ -90,29 +109,21 @@ export const useWidgetRendererState = (widget: PageLayoutWidget) => {
   };
 
   const variant = getWidgetCardVariant({
-    layoutMode,
-    isInPinnedTab,
+    isSideColumnContext,
     pageLayoutType: currentPageLayout.type,
-    isMobile,
-    isInSidePanel,
+    presentation,
   });
-
-  const isInVerticalListTab =
-    layoutMode === PageLayoutTabLayoutMode.VERTICAL_LIST;
 
   return {
     isPageLayoutInEditMode,
     isEditing,
     isDragging,
     isResizing,
+    isHighlighted,
     hasAccess,
     restriction,
-    currentPageLayout,
-    isLastWidget,
     showHeader,
     variant,
-    isMobile,
-    isInVerticalListTab,
     handleClick,
     handleRemove,
     handleMouseEnter,

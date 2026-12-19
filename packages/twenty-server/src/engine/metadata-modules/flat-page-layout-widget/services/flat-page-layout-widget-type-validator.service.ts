@@ -9,7 +9,7 @@ import {
 } from 'src/engine/metadata-modules/flat-page-layout-widget/types/flat-page-layout-widget-type-validator.type';
 import { type FlatPageLayoutWidgetValidationError } from 'src/engine/metadata-modules/flat-page-layout-widget/types/flat-page-layout-widget-validation-error.type';
 import { rejectWidgetType } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/reject-widget-type.util';
-import { validateFieldsFlatPageLayoutWidgetForCreation } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-fields-flat-page-layout-widget-for-creation.util';
+import { validateFieldsFlatPageLayoutWidget } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-fields-flat-page-layout-widget.util';
 import { validateFrontComponentFlatPageLayoutWidgetForCreation } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-front-component-flat-page-layout-widget-for-creation.util';
 import { validateFrontComponentFlatPageLayoutWidgetForUpdate } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-front-component-flat-page-layout-widget-for-update.util';
 import { validateGraphFlatPageLayoutWidgetForCreation } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-graph-flat-page-layout-widget-for-creation.util';
@@ -21,7 +21,7 @@ import { validateSimpleRecordPageWidgetForUpdate } from 'src/engine/metadata-mod
 import { validateStandaloneRichTextFlatPageLayoutWidgetForCreation } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-standalone-rich-text-flat-page-layout-widget-for-creation.util';
 import { validateStandaloneRichTextFlatPageLayoutWidgetForUpdate } from 'src/engine/metadata-modules/flat-page-layout-widget/validators/utils/validate-standalone-rich-text-flat-page-layout-widget-for-update.util';
 import { WidgetConfigurationType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-configuration-type.type';
-import { WidgetType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-type.enum';
+import { WidgetType } from 'twenty-shared/types';
 import { PageLayoutWidgetExceptionCode } from 'src/engine/metadata-modules/page-layout-widget/exceptions/page-layout-widget.exception';
 import { UniversalFlatEntityUpdate } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/universal-flat-entity-update.type';
 import { UniversalFlatEntityValidationArgs } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/universal-flat-entity-validation-args.type';
@@ -54,7 +54,7 @@ export class FlatPageLayoutWidgetTypeValidatorService {
       FIELD: validateSimpleRecordPageWidgetForCreation(
         WidgetConfigurationType.FIELD,
       ),
-      FIELDS: validateFieldsFlatPageLayoutWidgetForCreation,
+      FIELDS: validateFieldsFlatPageLayoutWidget,
       GRAPH: validateGraphFlatPageLayoutWidgetForCreation,
       STANDALONE_RICH_TEXT:
         validateStandaloneRichTextFlatPageLayoutWidgetForCreation,
@@ -95,6 +95,27 @@ export class FlatPageLayoutWidgetTypeValidatorService {
       EMAIL_THREAD: validateSimpleRecordPageWidgetForCreation(
         WidgetConfigurationType.EMAIL_THREAD,
       ),
+      CALL_RECORDING_SUMMARY: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.CALL_RECORDING_SUMMARY,
+      ),
+      CALL_RECORDING_TRANSCRIPT: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.CALL_RECORDING_TRANSCRIPT,
+      ),
+      CHAT_THREADS: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.CHAT_THREADS,
+      ),
+      CHAT: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.CHAT,
+      ),
+      MESSAGE_CAMPAIGN_BODY: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.MESSAGE_CAMPAIGN_BODY,
+      ),
+      MESSAGE_CAMPAIGN_DETAILS: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.MESSAGE_CAMPAIGN_DETAILS,
+      ),
+      FORM_FIELD: validateSimpleRecordPageWidgetForCreation(
+        WidgetConfigurationType.FORM_FIELD,
+      ),
     };
 
   private readonly PAGE_LAYOUT_WIDGET_TYPE_VALIDATOR_FOR_UPDATE_HASHMAP: FlatPageLayoutWidgetTypeValidatorForUpdate =
@@ -108,7 +129,7 @@ export class FlatPageLayoutWidgetTypeValidatorService {
       FIELD: validateSimpleRecordPageWidgetForUpdate(
         WidgetConfigurationType.FIELD,
       ),
-      FIELDS: () => [],
+      FIELDS: validateFieldsFlatPageLayoutWidget,
       GRAPH: validateGraphFlatPageLayoutWidgetForUpdate,
       STANDALONE_RICH_TEXT:
         validateStandaloneRichTextFlatPageLayoutWidgetForUpdate,
@@ -148,6 +169,27 @@ export class FlatPageLayoutWidgetTypeValidatorService {
       ),
       EMAIL_THREAD: validateSimpleRecordPageWidgetForUpdate(
         WidgetConfigurationType.EMAIL_THREAD,
+      ),
+      CALL_RECORDING_SUMMARY: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.CALL_RECORDING_SUMMARY,
+      ),
+      CALL_RECORDING_TRANSCRIPT: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.CALL_RECORDING_TRANSCRIPT,
+      ),
+      CHAT_THREADS: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.CHAT_THREADS,
+      ),
+      CHAT: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.CHAT,
+      ),
+      MESSAGE_CAMPAIGN_BODY: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.MESSAGE_CAMPAIGN_BODY,
+      ),
+      MESSAGE_CAMPAIGN_DETAILS: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.MESSAGE_CAMPAIGN_DETAILS,
+      ),
+      FORM_FIELD: validateSimpleRecordPageWidgetForUpdate(
+        WidgetConfigurationType.FORM_FIELD,
       ),
     };
 

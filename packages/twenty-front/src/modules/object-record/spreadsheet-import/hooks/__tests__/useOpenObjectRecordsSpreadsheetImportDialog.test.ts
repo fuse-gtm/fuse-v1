@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { act } from 'react';
 import gql from 'graphql-tag';
 
-import { CoreObjectNameSingular } from 'twenty-shared/types';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
 import { spreadsheetImportDialogState } from '@/spreadsheet-import/states/spreadsheetImportDialogState';
 import { useOpenObjectRecordsSpreadsheetImportDialog } from '@/object-record/spreadsheet-import/hooks/useOpenObjectRecordsSpreadsheetImportDialog';
 import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
@@ -11,6 +11,7 @@ import { getJestMetadataAndApolloMocksWrapper } from '~/testing/jest/getJestMeta
 const COMPANY_ID = 'cb2e9f4b-20c3-4759-9315-4ffeecfaf71a';
 
 jest.mock('uuid', () => ({
+  ...jest.requireActual('uuid'),
   v4: jest.fn(() => 'cb2e9f4b-20c3-4759-9315-4ffeecfaf71a'),
 }));
 
@@ -79,7 +80,7 @@ describe('useOpenObjectRecordsSpreadsheetImportDialog', () => {
       () => {
         const { openObjectRecordsSpreadsheetImportDialog } =
           useOpenObjectRecordsSpreadsheetImportDialog(
-            CoreObjectNameSingular.Company,
+            StandardObjectNameSingular.Company,
           );
         return {
           openObjectRecordsSpreadsheetImportDialog,
@@ -115,7 +116,7 @@ describe('useOpenObjectRecordsSpreadsheetImportDialog', () => {
       () => {
         const { openObjectRecordsSpreadsheetImportDialog } =
           useOpenObjectRecordsSpreadsheetImportDialog(
-            CoreObjectNameSingular.Company,
+            StandardObjectNameSingular.Company,
           );
         return {
           openObjectRecordsSpreadsheetImportDialog,

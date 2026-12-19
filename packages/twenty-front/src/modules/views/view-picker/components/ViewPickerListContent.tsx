@@ -1,61 +1,40 @@
-import { styled } from '@linaria/react';
-import { type DropResult } from '@hello-pangea/dnd';
+import { ListItemButton } from 'twenty-ui/components/navigation';
+import { type DraggableListDropResult } from '@/ui/layout/draggable-list/types/DraggableListDropResult';
 import { type MouseEvent, useCallback } from 'react';
 
-import { useContextStoreObjectMetadataItemOrThrow } from '@/context-store/hooks/useContextStoreObjectMetadataItemOrThrow';
 import { DraggableItem } from '@/ui/layout/draggable-list/components/DraggableItem';
 import { DraggableList } from '@/ui/layout/draggable-list/components/DraggableList';
-import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
+import { LegacyDropdownContent } from '@/ui/layout/dropdown/components/LegacyDropdownContent';
 import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
 import { DropdownMenuSectionLabel } from '@/ui/layout/dropdown/components/DropdownMenuSectionLabel';
 import { DropdownMenuSeparator } from '@/ui/layout/dropdown/components/DropdownMenuSeparator';
 import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
+import { DragDropItemSortableHandle } from '@/ui/utilities/drag-and-drop/components/DragDropItemSortableHandle';
 import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
-import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
-import { usePerformViewAPIUpdate } from '@/views/hooks/internal/usePerformViewAPIUpdate';
+import { usePerformViewApiUpdate } from '@/views/hooks/internal/usePerformViewApiUpdate';
 import { useChangeView } from '@/views/hooks/useChangeView';
-import { useGetCurrentViewOnly } from '@/views/hooks/useGetCurrentViewOnly';
 import { useOpenCreateViewDropdown } from '@/views/hooks/useOpenCreateViewDropown';
-import { viewsFromObjectMetadataItemFamilySelector } from '@/views/states/selectors/viewsFromObjectMetadataItemFamilySelector';
 import { ViewPickerOptionDropdown } from '@/views/view-picker/components/ViewPickerOptionDropdown';
-import { VIEW_PICKER_DROPDOWN_ID } from '@/views/view-picker/constants/ViewPickerDropdownId';
+import { useViewPickerVisibleViews } from '@/views/view-picker/hooks/useViewPickerVisibleViews';
 import { useViewPickerMode } from '@/views/view-picker/hooks/useViewPickerMode';
 import { viewPickerReferenceViewIdComponentState } from '@/views/view-picker/states/viewPickerReferenceViewIdComponentState';
 import { useLingui } from '@lingui/react/macro';
 import { IconPlus } from 'twenty-ui/icon';
-import { MenuItem } from 'twenty-ui/navigation';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
-import { ViewVisibility } from '~/generated-metadata/graphql';
 import { moveArrayItem } from '~/utils/array/moveArrayItem';
-
-const StyledBoldDropdownMenuItemsContainerWrapper = styled.div`
-  font-weight: ${themeCssVariables.font.weight.regular};
-`;
 
 export const ViewPickerListContent = () => {
   const { t } = useLingui();
 
-  const { objectMetadataItem } = useContextStoreObjectMetadataItemOrThrow();
+  const { currentView, visibleViews } = useViewPickerVisibleViews();
 
-  const viewsOnCurrentObject = useAtomFamilySelectorValue(
-    viewsFromObjectMetadataItemFamilySelector,
-    { objectMetadataItemId: objectMetadataItem.id },
-  );
+  const workspaceViews = visibleViews.filter((view) => !view.isPrivate);
 
-  const workspaceViews = viewsOnCurrentObject.filter(
-    (view) => view.visibility === ViewVisibility.WORKSPACE,
-  );
+  const unlistedViews = visibleViews.filter((view) => view.isPrivate);
 
-  const unlistedViews = viewsOnCurrentObject.filter(
-    (view) => view.visibility === ViewVisibility.UNLISTED,
-  );
-
-  const isLastView = viewsOnCurrentObject.length <= 1;
+  const isLastView = visibleViews.length <= 1;
 
   const shouldShowSectionLabels =
     workspaceViews.length > 0 && unlistedViews.length > 0;
-
-  const { currentView } = useGetCurrentViewOnly();
 
   const setViewPickerReferenceViewId = useSetAtomComponentState(
     viewPickerReferenceViewIdComponentState,
@@ -63,14 +42,14 @@ export const ViewPickerListContent = () => {
 
   const { setViewPickerMode } = useViewPickerMode();
 
-  const { performViewAPIUpdate } = usePerformViewAPIUpdate();
+  const { performViewApiUpdate } = usePerformViewApiUpdate();
   const { changeView } = useChangeView();
 
   const { closeDropdown } = useCloseDropdown();
 
   const handleViewSelect = (viewId: string) => {
     changeView(viewId);
-    closeDropdown(VIEW_PICKER_DROPDOWN_ID);
+    closeDropdown();
   };
 
   const { openCreateViewDropdown } = useOpenCreateViewDropdown();
@@ -89,8 +68,10 @@ export const ViewPickerListContent = () => {
   };
 
   const handleWorkspaceDragEnd = useCallback(
-    async (result: DropResult) => {
-      if (!result.destination) return;
+    async (result: DraggableListDropResult) => {
+      if (!result.destination) {
+        return;
+      }
 
       const viewsReordered = moveArrayItem(workspaceViews, {
         fromIndex: result.source.index,
@@ -100,7 +81,7 @@ export const ViewPickerListContent = () => {
       Promise.all(
         viewsReordered.map(async (view, index) => {
           if (view.position !== index) {
-            await performViewAPIUpdate({
+            await performViewApiUpdate({
               id: view.id,
               input: { position: index },
             });
@@ -108,12 +89,14 @@ export const ViewPickerListContent = () => {
         }),
       );
     },
-    [performViewAPIUpdate, workspaceViews],
+    [performViewApiUpdate, workspaceViews],
   );
 
   const handleUnlistedDragEnd = useCallback(
-    async (result: DropResult) => {
-      if (!result.destination) return;
+    async (result: DraggableListDropResult) => {
+      if (!result.destination) {
+        return;
+      }
 
       const viewsReordered = moveArrayItem(unlistedViews, {
         fromIndex: result.source.index,
@@ -123,7 +106,7 @@ export const ViewPickerListContent = () => {
       Promise.all(
         viewsReordered.map(async (view, index) => {
           if (view.position !== index) {
-            await performViewAPIUpdate({
+            await performViewApiUpdate({
               id: view.id,
               input: { position: index },
             });
@@ -131,11 +114,11 @@ export const ViewPickerListContent = () => {
         }),
       );
     },
-    [performViewAPIUpdate, unlistedViews],
+    [performViewApiUpdate, unlistedViews],
   );
 
   return (
-    <DropdownContent>
+    <LegacyDropdownContent>
       {workspaceViews.length > 0 && (
         <>
           {shouldShowSectionLabels && (
@@ -146,6 +129,7 @@ export const ViewPickerListContent = () => {
               onDragEnd={handleWorkspaceDragEnd}
               draggableItems={workspaceViews.map((view, index) => {
                 const isIndexView = view.key === 'INDEX';
+                const isCurrentView = currentView?.id === view.id;
                 return (
                   <DraggableItem
                     key={view.id}
@@ -153,13 +137,19 @@ export const ViewPickerListContent = () => {
                     index={index}
                     isDragDisabled={workspaceViews.length === 1}
                     itemComponent={
-                      <ViewPickerOptionDropdown
-                        view={view}
-                        handleViewSelect={handleViewSelect}
-                        isIndexView={isIndexView}
-                        isLastView={isLastView}
-                        onEdit={handleEditViewButtonClick}
-                      />
+                      <DragDropItemSortableHandle
+                        fill
+                        disabled={workspaceViews.length === 1}
+                      >
+                        <ViewPickerOptionDropdown
+                          view={view}
+                          handleViewSelect={handleViewSelect}
+                          isIndexView={isIndexView}
+                          isLastView={isLastView}
+                          onEdit={handleEditViewButtonClick}
+                          isCurrentView={isCurrentView}
+                        />
+                      </DragDropItemSortableHandle>
                     }
                   />
                 );
@@ -179,6 +169,7 @@ export const ViewPickerListContent = () => {
               onDragEnd={handleUnlistedDragEnd}
               draggableItems={unlistedViews.map((view, index) => {
                 const isIndexView = view.key === 'INDEX';
+                const isCurrentView = currentView?.id === view.id;
                 return (
                   <DraggableItem
                     key={view.id}
@@ -186,13 +177,19 @@ export const ViewPickerListContent = () => {
                     index={index}
                     isDragDisabled={unlistedViews.length === 1}
                     itemComponent={
-                      <ViewPickerOptionDropdown
-                        view={view}
-                        handleViewSelect={handleViewSelect}
-                        isIndexView={isIndexView}
-                        isLastView={isLastView}
-                        onEdit={handleEditViewButtonClick}
-                      />
+                      <DragDropItemSortableHandle
+                        fill
+                        disabled={unlistedViews.length === 1}
+                      >
+                        <ViewPickerOptionDropdown
+                          view={view}
+                          handleViewSelect={handleViewSelect}
+                          isIndexView={isIndexView}
+                          isLastView={isLastView}
+                          onEdit={handleEditViewButtonClick}
+                          isCurrentView={isCurrentView}
+                        />
+                      </DragDropItemSortableHandle>
                     }
                   />
                 );
@@ -202,15 +199,12 @@ export const ViewPickerListContent = () => {
         </>
       )}
       <DropdownMenuSeparator />
-      <StyledBoldDropdownMenuItemsContainerWrapper>
-        <DropdownMenuItemsContainer scrollable={false}>
-          <MenuItem
-            onClick={handleAddViewButtonClick}
-            LeftIcon={IconPlus}
-            text={t`Add view`}
-          />
-        </DropdownMenuItemsContainer>
-      </StyledBoldDropdownMenuItemsContainerWrapper>
-    </DropdownContent>
+      <DropdownMenuItemsContainer scrollable={false}>
+        <ListItemButton
+          onClick={handleAddViewButtonClick}
+          startIcon={<IconPlus />}
+        >{t`Add view`}</ListItemButton>
+      </DropdownMenuItemsContainer>
+    </LegacyDropdownContent>
   );
 };

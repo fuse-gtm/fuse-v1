@@ -22,6 +22,7 @@ const METADATA_QUERY = `
           isRemote
           isActive
           isSystem
+          isAuditLogged
           isUIEditable
           isUICreatable
           createdAt
@@ -33,6 +34,15 @@ const METADATA_QUERY = `
           isLabelSyncedWithName
           isSearchable
           duplicateCriteria
+          searchFieldMetadataList {
+            __typename
+            id
+            fieldMetadataId
+            tsVectorFieldMetadataId
+            position
+            createdAt
+            updatedAt
+          }
           indexMetadataList {
             __typename
             id
@@ -42,7 +52,8 @@ const METADATA_QUERY = `
             indexWhereClause
             indexType
             isUnique
-            isCustom
+            applicationId
+            isSystemSideEffect
             indexFieldMetadataList {
               __typename
               id
@@ -66,6 +77,7 @@ const METADATA_QUERY = `
             isUIEditable
             isNullable
             isUnique
+            isSearchable
             createdAt
             updatedAt
             defaultValue

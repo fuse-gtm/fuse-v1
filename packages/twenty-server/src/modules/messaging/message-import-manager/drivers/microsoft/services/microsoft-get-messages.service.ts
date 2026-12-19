@@ -9,8 +9,11 @@ import { MessageDirection } from 'src/modules/messaging/common/enums/message-dir
 import { computeMessageDirection } from 'src/modules/messaging/message-import-manager/drivers/gmail/utils/compute-message-direction.util';
 import { MicrosoftImportDriverException } from 'src/modules/messaging/message-import-manager/drivers/microsoft/exceptions/microsoft-import-driver.exception';
 import { type MicrosoftGraphBatchResponse } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-get-messages.interface';
-import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message';
-import { extractMessageBodyText } from 'src/modules/messaging/message-import-manager/utils/extract-message-body-text.util';
+import { extractMicrosoftFileAttachments } from 'src/modules/messaging/message-import-manager/drivers/microsoft/utils/extract-microsoft-file-attachments.util';
+import { getLongestMicrosoftBatchRetryAfter } from 'src/modules/messaging/message-import-manager/drivers/microsoft/utils/get-longest-microsoft-batch-retry-after.util';
+import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message.type';
+import { buildReplyToParticipants } from 'src/modules/messaging/message-import-manager/utils/build-reply-to-participants.util';
+import { extractMessageTextWithoutQuotedHistory } from 'src/modules/messaging/message-import-manager/utils/extract-message-text-without-quoted-history.util';
 import { formatAddressObjectAsParticipants } from 'src/modules/messaging/message-import-manager/utils/format-address-object-as-participants.util';
 import { safeParseEmailAddress } from 'src/modules/messaging/message-import-manager/utils/safe-parse-email-address.util';
 
@@ -59,10 +62,15 @@ export class MicrosoftGetMessagesService {
     batchResponses: MicrosoftGraphBatchResponse[],
     connectedAccount: ConnectedAccountType,
   ): MessageWithParticipants[] {
+    const retryAfter = getLongestMicrosoftBatchRetryAfter(
+      batchResponses.flatMap((batchResponse) => batchResponse?.responses ?? []),
+    );
+
     return batchResponses.flatMap((batchResponse) => {
       return this.formatBatchResponseAsMessages(
         batchResponse,
         connectedAccount,
+        retryAfter,
       );
     });
   }
@@ -70,21 +78,33 @@ export class MicrosoftGetMessagesService {
   private formatBatchResponseAsMessages(
     batchResponse: MicrosoftGraphBatchResponse,
     connectedAccount: ConnectedAccountType,
+    retryAfter: string | undefined,
   ): MessageWithParticipants[] {
     const parsedResponses = this.parseBatchResponse(batchResponse);
 
     const messages = parsedResponses.map((response) => {
       if ('error' in response) {
+        if (response.error.statusCode === 404) {
+          return undefined;
+        }
+
         throw new MicrosoftImportDriverException(
           response.error.message,
           response.error.code,
           response.error.statusCode,
+          { retryAfter },
         );
       }
 
       const safeParseFrom = response?.from?.emailAddress
         ? [safeParseEmailAddress(response.from.emailAddress)]
         : [];
+
+      const safeParseReplyTo = response?.replyTo
+        ?.filter(isDefined)
+        .map((recipient: { emailAddress: EmailAddress }) =>
+          safeParseEmailAddress(recipient.emailAddress),
+        );
 
       const safeParseTo = response?.toRecipients
         ?.filter(isDefined)
@@ -111,6 +131,7 @@ export class MicrosoftGetMessagesService {
               MessageParticipantRole.FROM,
             )
           : []),
+        ...buildReplyToParticipants(safeParseReplyTo, safeParseFrom[0]),
         ...(safeParseTo
           ? formatAddressObjectAsParticipants(
               safeParseTo,
@@ -131,7 +152,7 @@ export class MicrosoftGetMessagesService {
           : []),
       ];
 
-      const text = extractMessageBodyText(
+      const text = extractMessageTextWithoutQuotedHistory(
         response.body?.contentType === 'text'
           ? { text: response.body?.content }
           : { html: response.body?.content },
@@ -151,10 +172,12 @@ export class MicrosoftGetMessagesService {
             )
           : MessageDirection.INCOMING,
         participants,
-        attachments: [],
+        attachments: extractMicrosoftFileAttachments(response.attachments),
         messageFolderExternalIds: response.parentFolderId
           ? [response.parentFolderId]
           : [],
+        isDraft: response.isDraft ?? false,
+        messageHeaders: response.internetMessageHeaders ?? [],
       };
     });
 

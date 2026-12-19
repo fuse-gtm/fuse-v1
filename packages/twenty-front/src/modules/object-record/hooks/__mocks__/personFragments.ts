@@ -14,12 +14,16 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
         source
         workspaceMemberId
         name
-        context
+        context {
+          provider
+          applicationId
+        }
       }
       deletedAt
       emails {
         primaryEmail
         additionalEmails
+        categories
       }
       id
       intro
@@ -27,7 +31,10 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
       linkedinLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
       name {
         firstName
@@ -38,7 +45,13 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       position
       updatedAt
@@ -46,19 +59,31 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
         source
         workspaceMemberId
         name
-        context
+        context {
+          provider
+          applicationId
+        }
       }
       whatsapp {
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       workPreference
       xLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
 `;
 
@@ -108,7 +133,10 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         domainName {
           primaryLinkUrl
           primaryLinkLabel
-          secondaryLinks
+          secondaryLinks {
+            label
+            url
+          }
         }
         id
         name
@@ -119,12 +147,16 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         source
         workspaceMemberId
         name
-        context
+        context {
+          provider
+          applicationId
+        }
       }
       deletedAt
       emails {
         primaryEmail
         additionalEmails
+        categories
       }
       id
       intro
@@ -132,7 +164,10 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
       linkedinLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
       messageParticipants {
         edges {
@@ -165,7 +200,13 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       pointOfContactForOpportunities {
         edges {
@@ -186,7 +227,10 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
               domainName {
                 primaryLinkUrl
                 primaryLinkLabel
-                secondaryLinks
+                secondaryLinks {
+                  label
+                  url
+                }
               }
               id
               name
@@ -222,18 +266,30 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         source
         workspaceMemberId
         name
-        context
+        context {
+          provider
+          applicationId
+        }
       }
       whatsapp {
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       workPreference
       xLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
 `;

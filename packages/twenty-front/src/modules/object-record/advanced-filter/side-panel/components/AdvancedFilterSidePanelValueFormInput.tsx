@@ -11,15 +11,18 @@ import { configurableViewFilterOperands } from '@/object-record/object-filter-dr
 import { FormFieldInput } from '@/object-record/record-field/ui/components/FormFieldInput';
 import { FormBooleanFieldInput } from '@/object-record/record-field/ui/form-types/components/FormBooleanFieldInput';
 import { FormMultiSelectFieldInput } from '@/object-record/record-field/ui/form-types/components/FormMultiSelectFieldInput';
+import { FormDateRangePicker } from '@/object-record/record-field/ui/form-types/components/FormDateRangePicker';
 import { FormRelativeDatePicker } from '@/object-record/record-field/ui/form-types/components/FormRelativeDatePicker';
 import { FormTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormTextFieldInput';
+import { FormRelationFilterValueInput } from '@/object-record/record-field/ui/form-types/components/FormRelationFilterValueInput';
 import {
   type FieldMetadata,
   type FieldMultiSelectMetadata,
   type FieldSelectMetadata,
 } from '@/object-record/record-field/ui/types/FieldMetadata';
+import { isFieldRelationManyToOne } from '@/object-record/record-field/ui/types/guards/isFieldRelationManyToOne';
+import { filterSelectableFieldOptions } from '@/object-record/record-field/ui/utils/filterSelectableFieldOptions';
 import { currentRecordFiltersComponentState } from '@/object-record/record-filter/states/currentRecordFiltersComponentState';
-import { RecordFilterOperand } from '@/object-record/record-filter/types/RecordFilterOperand';
 import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
 import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
@@ -27,8 +30,16 @@ import { stringifyRelativeDateFilter } from '@/views/view-filter-value/utils/str
 import { WORKFLOW_TIMEZONE } from '@/workflow/constants/WorkflowTimeZone';
 import { isObject, isString } from '@sniptt/guards';
 import { useContext } from 'react';
-import { FieldMetadataType } from 'twenty-shared/types';
-import { isDefined, type RelativeDateFilter } from 'twenty-shared/utils';
+import {
+  RecordFilterOperand,
+  StandardObjectNameSingular,
+  FieldMetadataType,
+} from 'twenty-shared/types';
+import {
+  arrayOfStringsOrVariablesSchema,
+  isDefined,
+  type RelativeDateFilter,
+} from 'twenty-shared/utils';
 import { parseBooleanFromStringValue } from 'twenty-shared/workflow';
 import { type JsonValue } from 'type-fest';
 
@@ -42,6 +53,7 @@ export const AdvancedFilterSidePanelValueFormInput = ({
     VariablePicker,
     objectMetadataItem,
     isWorkflowFindRecords,
+    shouldOfferRecordEntryForEveryRelation,
   } = useContext(AdvancedFilterContext);
 
   const currentRecordFilters = useAtomComponentStateValue(
@@ -144,6 +156,20 @@ export const AdvancedFilterSidePanelValueFormInput = ({
         defaultValue={recordFilter.value}
         onChange={handleRelativeDateFilterChange}
         readonly={readonly}
+        isDateTimeField={recordFilter.type === FieldMetadataType.DATE_TIME}
+      />
+    );
+  }
+
+  if (
+    isFilterableByDateValue &&
+    recordFilter.operand === RecordFilterOperand.IS_BETWEEN
+  ) {
+    return (
+      <FormDateRangePicker
+        defaultValue={recordFilter.value}
+        onChange={handleChange}
+        readonly={readonly}
       />
     );
   }
@@ -182,7 +208,12 @@ export const AdvancedFilterSidePanelValueFormInput = ({
         onChange={handleChange}
         readonly={readonly}
         VariablePicker={VariablePicker}
-        options={metadata?.options ?? []}
+        options={filterSelectableFieldOptions({
+          options: metadata?.options ?? [],
+          selectedValues:
+            arrayOfStringsOrVariablesSchema.safeParse(recordFilter.value)
+              .data ?? [],
+        })}
       />
     );
   }
@@ -214,7 +245,28 @@ export const AdvancedFilterSidePanelValueFormInput = ({
     metadata: fieldDefinition?.metadata as FieldMetadata,
   };
 
-  const shouldUseUTCTimeZone = isWorkflowFindRecords === true;
+  const isDirectRelationRecordFilter =
+    !isDefined(recordFilter.relationTargetFieldMetadataId) &&
+    isFieldRelationManyToOne(field) &&
+    (shouldOfferRecordEntryForEveryRelation ||
+      field.metadata.relationObjectMetadataNameSingular ===
+        StandardObjectNameSingular.WorkspaceMember);
+
+  if (isDirectRelationRecordFilter) {
+    return (
+      <FormRelationFilterValueInput
+        label=""
+        objectNameSingular={field.metadata.relationObjectMetadataNameSingular}
+        defaultValue={recordFilter.value}
+        onChange={handleChange}
+        onClear={handleClear}
+        readonly={readonly}
+        VariablePicker={VariablePicker}
+      />
+    );
+  }
+
+  const shouldUseUTCTimeZone = isWorkflowFindRecords;
   const timeZone = shouldUseUTCTimeZone ? WORKFLOW_TIMEZONE : undefined;
 
   return (
@@ -223,8 +275,7 @@ export const AdvancedFilterSidePanelValueFormInput = ({
       defaultValue={recordFilter.value}
       onChange={handleChange}
       readonly={readonly}
-      // VariablePicker is not supported for date filters yet
-      VariablePicker={isFilterableByDateValue ? undefined : VariablePicker}
+      VariablePicker={VariablePicker}
       timeZone={timeZone}
     />
   );

@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
-import { isNonEmptyString } from '@sniptt/guards';
 import chunk from 'lodash.chunk';
 import { isDefined } from 'twenty-shared/utils';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
@@ -9,12 +8,13 @@ import { In, MoreThanOrEqual, Repository } from 'typeorm';
 import {
   MessageChannelPendingGroupEmailsAction,
   MessageChannelSyncStage,
+  MessageFolderImportPolicy,
   MessageFolderPendingSyncAction,
 } from 'twenty-shared/types';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
-import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { MessageChannelSyncStatusService } from 'src/modules/messaging/common/services/message-channel-sync-status.service';
 import { type MessageChannelMessageAssociationWorkspaceEntity } from 'src/modules/messaging/common/standard-objects/message-channel-message-association.workspace-entity';
@@ -33,6 +33,8 @@ import {
 } from 'src/modules/messaging/message-import-manager/services/messaging-process-folder-actions.service';
 import { MessagingProcessGroupEmailActionsService } from 'src/modules/messaging/message-import-manager/services/messaging-process-group-email-actions.service';
 import { MessageChannelEntity } from 'src/engine/metadata-modules/message-channel/entities/message-channel.entity';
+import { filterMessageExternalIdsToDelete } from 'src/modules/messaging/message-import-manager/utils/filter-message-external-ids-to-delete.util';
+import { isMessageListFullSync } from 'src/modules/messaging/message-import-manager/utils/is-message-list-full-sync.util';
 
 const ONE_WEEK_IN_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
 
@@ -43,7 +45,7 @@ export class MessagingMessageListFetchService {
     @InjectCacheStorage(CacheStorageNamespace.ModuleMessaging)
     private readonly cacheStorage: CacheStorageService,
     private readonly messageChannelSyncStatusService: MessageChannelSyncStatusService,
-    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
     @InjectRepository(MessageChannelEntity)
     private readonly messageChannelRepository: Repository<MessageChannelEntity>,
     private readonly messagingGetMessageListService: MessagingGetMessageListService,
@@ -62,7 +64,7 @@ export class MessagingMessageListFetchService {
   ) {
     const authContext = buildSystemAuthContext(workspaceId);
 
-    await this.globalWorkspaceOrmManager.executeInWorkspaceContext(
+    await this.workspaceOrmManager.executeInWorkspaceContext(
       async () => {
         try {
           const pendingGroupEmailActionsProcessed =
@@ -120,9 +122,11 @@ export class MessagingMessageListFetchService {
               messageFoldersToSync,
             );
 
-          await this.cacheStorage.del(
+          await this.cacheStorage.mdel([
             `messages-to-import:${workspaceId}:${freshMessageChannel.id}`,
-          );
+            `messages-to-import-total:${workspaceId}:${freshMessageChannel.id}`,
+            `messages-imported:${workspaceId}:${freshMessageChannel.id}`,
+          ]);
 
           const messageExternalIds = [
             ...messageLists.flatMap(
@@ -135,11 +139,10 @@ export class MessagingMessageListFetchService {
             (messageList) => messageList.messageExternalIdsToDelete,
           );
 
-          const isFullSync =
-            messageLists.every(
-              (messageList) =>
-                !isNonEmptyString(messageList.previousSyncCursor),
-            ) && !isNonEmptyString(freshMessageChannel.syncCursor);
+          const isFullSync = isMessageListFullSync({
+            messageChannel: freshMessageChannel,
+            messageLists,
+          });
 
           let totalMessagesToImportCount = 0;
 
@@ -148,10 +151,13 @@ export class MessagingMessageListFetchService {
           );
 
           const messageChannelMessageAssociationRepository =
-            await this.globalWorkspaceOrmManager.getRepository<MessageChannelMessageAssociationWorkspaceEntity>(
-              workspaceId,
+            this.workspaceOrmManager.getRepositoryWithoutPermissionChecks<MessageChannelMessageAssociationWorkspaceEntity>(
               'messageChannelMessageAssociation',
             );
+
+          const messageExternalIdsRemovedFromAFolder = new Set(
+            messageExternalIdsToDelete,
+          );
 
           const messageExternalIdsChunks = chunk(messageExternalIds, 200);
 
@@ -177,7 +183,8 @@ export class MessagingMessageListFetchService {
               (messageExternalId) =>
                 !existingMessageChannelMessageAssociationsExternalIds.includes(
                   messageExternalId,
-                ),
+                ) ||
+                messageExternalIdsRemovedFromAFolder.has(messageExternalId),
             );
 
             if (messageExternalIdsToImport.length) {
@@ -206,21 +213,31 @@ export class MessagingMessageListFetchService {
             );
           }
 
-          const fullSyncMessageChannelMessageAssociationsToDelete = isFullSync
-            ? await this.computeFullSyncMessageChannelMessageAssociationsToDelete(
-                freshMessageChannel,
-                messageExternalIds,
-                workspaceId,
-              )
-            : [];
+          // Under SELECTED_FOLDERS the list misses messages still in the mailbox, e.g. archived in Gmail
+          const shouldDeleteMessagesMissingFromList =
+            isFullSync &&
+            freshMessageChannel.messageFolderImportPolicy ===
+              MessageFolderImportPolicy.ALL_FOLDERS;
 
-          const allMessageExternalIdsToDelete = [
-            ...messageExternalIdsToDelete,
-            ...fullSyncMessageChannelMessageAssociationsToDelete.map(
-              (messageChannelMessageAssociation) =>
-                messageChannelMessageAssociation.messageExternalId,
-            ),
-          ];
+          const fullSyncMessageChannelMessageAssociationsToDelete =
+            shouldDeleteMessagesMissingFromList
+              ? await this.computeFullSyncMessageChannelMessageAssociationsToDelete(
+                  freshMessageChannel,
+                  messageExternalIds,
+                )
+              : [];
+
+          const allMessageExternalIdsToDelete =
+            filterMessageExternalIdsToDelete({
+              messageExternalIds,
+              messageExternalIdsToDelete: [
+                ...messageExternalIdsToDelete,
+                ...fullSyncMessageChannelMessageAssociationsToDelete.map(
+                  (messageChannelMessageAssociation) =>
+                    messageChannelMessageAssociation.messageExternalId,
+                ),
+              ],
+            });
 
           if (allMessageExternalIdsToDelete.length) {
             this.logger.log(
@@ -237,9 +254,7 @@ export class MessagingMessageListFetchService {
               await this.messagingMessageCleanerService.deleteMessagesChannelMessageAssociationsAndRelatedOrphans(
                 {
                   workspaceId,
-                  messageExternalIds: toDeleteChunk.filter(
-                    (messageExternalId) => isNonEmptyString(messageExternalId),
-                  ),
+                  messageExternalIds: toDeleteChunk,
                   messageChannelId: freshMessageChannel.id,
                 },
               );
@@ -251,13 +266,26 @@ export class MessagingMessageListFetchService {
           );
 
           if (totalMessagesToImportCount === 0) {
-            await this.messageChannelSyncStatusService.markAsCompletedAndMarkAsMessagesListFetchPending(
+            await this.messageChannelSyncStatusService.markAsMessageSyncCompleted(
               [freshMessageChannel.id],
               workspaceId,
             );
 
             return;
           }
+
+          await this.cacheStorage.set(
+            `messages-to-import-total:${workspaceId}:${freshMessageChannel.id}`,
+            await this.cacheStorage.getSetLength(
+              `messages-to-import:${workspaceId}:${freshMessageChannel.id}`,
+            ),
+            ONE_WEEK_IN_MILLISECONDS,
+          );
+          await this.cacheStorage.set(
+            `messages-imported:${workspaceId}:${freshMessageChannel.id}`,
+            0,
+            ONE_WEEK_IN_MILLISECONDS,
+          );
 
           this.logger.debug(
             `messageChannelId: ${freshMessageChannel.id} Scheduling direct messages import`,
@@ -344,15 +372,17 @@ export class MessagingMessageListFetchService {
   private async computeFullSyncMessageChannelMessageAssociationsToDelete(
     messageChannel: Pick<MessageChannelEntity, 'id'>,
     messageExternalIds: string[],
-    workspaceId: string,
   ) {
     const messageChannelMessageAssociationRepository =
-      await this.globalWorkspaceOrmManager.getRepository<MessageChannelMessageAssociationWorkspaceEntity>(
-        workspaceId,
+      this.workspaceOrmManager.getRepositoryWithoutPermissionChecks<MessageChannelMessageAssociationWorkspaceEntity>(
         'messageChannelMessageAssociation',
       );
 
     const fullSyncMessageChannelMessageAssociationsToDelete = [];
+
+    // Set lookup keeps the per-row diff O(1): mailboxes reach 1M+ associations,
+    // so an Array.includes here is O(existing * total) and blocks the worker loop.
+    const messageExternalIdSet = new Set(messageExternalIds);
 
     const firstMessageChannelMessageAssociation =
       await messageChannelMessageAssociationRepository.findOne({
@@ -401,7 +431,7 @@ export class MessagingMessageListFetchService {
             isDefined(
               existingMessageChannelMessageAssociation.messageExternalId,
             ) &&
-            !messageExternalIds.includes(
+            !messageExternalIdSet.has(
               existingMessageChannelMessageAssociation.messageExternalId,
             ),
         );

@@ -1,3 +1,5 @@
+import { FieldMetadataType } from 'twenty-shared/types';
+
 import { type ConflictingFieldGroup } from 'src/engine/api/common/common-query-runners/common-create-many-query-runner/types/conflicting-field-group.type';
 import { type PartialObjectRecordWithId } from 'src/engine/api/common/common-query-runners/common-create-many-query-runner/types/partial-object-record-with-id.type';
 import { getMatchingRecordId } from 'src/engine/api/common/common-query-runners/common-create-many-query-runner/utils/get-matching-record-id.util';
@@ -32,11 +34,12 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'emailsField',
+        baseFields: ['emailsField'],
         conflictingProperties: [
           {
             fullPath: 'emailsField.primaryEmail',
             column: 'emailsFieldPrimaryEmail',
+            fieldType: FieldMetadataType.EMAILS,
           },
         ],
       },
@@ -61,15 +64,17 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'phonesField',
+        baseFields: ['phonesField'],
         conflictingProperties: [
           {
             fullPath: 'phonesField.primaryPhoneNumber',
             column: 'phonesFieldPrimaryPhoneNumber',
+            fieldType: FieldMetadataType.PHONES,
           },
           {
             fullPath: 'phonesField.primaryPhoneCallingCode',
             column: 'phonesFieldPrimaryPhoneCallingCode',
+            fieldType: FieldMetadataType.PHONES,
           },
         ],
       },
@@ -94,15 +99,17 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'phonesField',
+        baseFields: ['phonesField'],
         conflictingProperties: [
           {
             fullPath: 'phonesField.primaryPhoneNumber',
             column: 'phonesFieldPrimaryPhoneNumber',
+            fieldType: FieldMetadataType.PHONES,
           },
           {
             fullPath: 'phonesField.primaryPhoneCallingCode',
             column: 'phonesFieldPrimaryPhoneCallingCode',
+            fieldType: FieldMetadataType.PHONES,
           },
         ],
       },
@@ -124,11 +131,12 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'emailsField',
+        baseFields: ['emailsField'],
         conflictingProperties: [
           {
             fullPath: 'emailsField.primaryEmail',
             column: 'emailsFieldPrimaryEmail',
+            fieldType: FieldMetadataType.EMAILS,
           },
         ],
       },
@@ -151,13 +159,19 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'id',
-        conflictingProperties: [{ fullPath: 'id', column: 'id' }],
+        baseFields: ['id'],
+        conflictingProperties: [
+          { fullPath: 'id', column: 'id', fieldType: FieldMetadataType.UUID },
+        ],
       },
       {
-        baseField: 'uniqueText',
+        baseFields: ['uniqueText'],
         conflictingProperties: [
-          { fullPath: 'uniqueText', column: 'uniqueText' },
+          {
+            fullPath: 'uniqueText',
+            column: 'uniqueText',
+            fieldType: FieldMetadataType.TEXT,
+          },
         ],
       },
     ];
@@ -179,17 +193,22 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'uniqueText',
+        baseFields: ['uniqueText'],
         conflictingProperties: [
-          { fullPath: 'uniqueText', column: 'uniqueText' },
+          {
+            fullPath: 'uniqueText',
+            column: 'uniqueText',
+            fieldType: FieldMetadataType.TEXT,
+          },
         ],
       },
       {
-        baseField: 'emailsField',
+        baseFields: ['emailsField'],
         conflictingProperties: [
           {
             fullPath: 'emailsField.primaryEmail',
             column: 'emailsFieldPrimaryEmail',
+            fieldType: FieldMetadataType.EMAILS,
           },
         ],
       },
@@ -206,5 +225,137 @@ describe('getMatchingRecordId', () => {
         CommonQueryRunnerExceptionCode.UPSERT_MULTIPLE_MATCHING_RECORDS_CONFLICT,
       );
     }
+  });
+
+  it('ignores deleted records for a unique field that does not cover them', () => {
+    const conflictingFieldGroups: ConflictingFieldGroup[] = [
+      {
+        baseFields: ['uniqueText'],
+        conflictingProperties: [
+          {
+            fullPath: 'uniqueText',
+            column: 'uniqueText',
+            fieldType: FieldMetadataType.TEXT,
+          },
+        ],
+        isIgnoringDeletedRecords: true,
+      },
+    ];
+    const deletedRecord = {
+      id: 'deletedRecordId',
+      uniqueText: 'alpha',
+      deletedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    expect(
+      getMatchingRecordId({ uniqueText: 'alpha' }, conflictingFieldGroups, [
+        deletedRecord,
+      ]),
+    ).toBeUndefined();
+    expect(
+      getMatchingRecordId({ uniqueText: 'alpha' }, conflictingFieldGroups, [
+        deletedRecord,
+        { id: 'liveRecordId', uniqueText: 'alpha' },
+      ]),
+    ).toBe('liveRecordId');
+  });
+
+  it('throws when the id targets a deleted record and a unique field matches a live one', () => {
+    const conflictingFieldGroups: ConflictingFieldGroup[] = [
+      {
+        baseFields: ['id'],
+        conflictingProperties: [
+          { fullPath: 'id', column: 'id', fieldType: FieldMetadataType.UUID },
+        ],
+      },
+      {
+        baseFields: ['uniqueText'],
+        conflictingProperties: [
+          {
+            fullPath: 'uniqueText',
+            column: 'uniqueText',
+            fieldType: FieldMetadataType.TEXT,
+          },
+        ],
+        isIgnoringDeletedRecords: true,
+      },
+    ];
+
+    expect(() =>
+      getMatchingRecordId(
+        { id: 'deletedRecordId', uniqueText: 'alpha' },
+        conflictingFieldGroups,
+        [
+          { id: 'liveRecordId', uniqueText: 'alpha' },
+          {
+            id: 'deletedRecordId',
+            uniqueText: 'alpha',
+            deletedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      ),
+    ).toThrow();
+  });
+
+  describe('with a unique DATE_TIME field', () => {
+    const conflictingFieldGroups: ConflictingFieldGroup[] = [
+      {
+        baseFields: ['slotStartAt'],
+        conflictingProperties: [
+          {
+            fullPath: 'slotStartAt',
+            column: 'slotStartAt',
+            fieldType: FieldMetadataType.DATE_TIME,
+          },
+        ],
+      },
+    ];
+    const existingDateTimeRecords: PartialObjectRecordWithId[] = [
+      { id: 'slotId', slotStartAt: new Date('2026-01-02T03:04:05.000Z') },
+    ];
+
+    it.each(['2026-01-02T03:04:05Z', '2026-01-02T03:04:05.000Z'])(
+      'matches an existing Date value against the ISO string %s',
+      (slotStartAt) => {
+        expect(
+          getMatchingRecordId(
+            { slotStartAt },
+            conflictingFieldGroups,
+            existingDateTimeRecords,
+          ),
+        ).toBe('slotId');
+      },
+    );
+
+    it('returns undefined when the instants differ', () => {
+      expect(
+        getMatchingRecordId(
+          { slotStartAt: '2026-01-02T03:04:06Z' },
+          conflictingFieldGroups,
+          existingDateTimeRecords,
+        ),
+      ).toBeUndefined();
+    });
+
+    it('compares strictly when the field is not DATE_TIME', () => {
+      expect(
+        getMatchingRecordId(
+          { slotStartAt: '2026-01-02T03:04:05.000Z' },
+          [
+            {
+              baseFields: ['slotStartAt'],
+              conflictingProperties: [
+                {
+                  fullPath: 'slotStartAt',
+                  column: 'slotStartAt',
+                  fieldType: FieldMetadataType.TEXT,
+                },
+              ],
+            },
+          ],
+          existingDateTimeRecords,
+        ),
+      ).toBeUndefined();
+    });
   });
 });

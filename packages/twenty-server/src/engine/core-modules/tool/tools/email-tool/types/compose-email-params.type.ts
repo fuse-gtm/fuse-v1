@@ -7,8 +7,10 @@ export type ComposeEmailParams = {
     bcc?: string;
   };
   subject: string;
-  body: string;
+  // An email document, validated by composeEmail: approved tool calls reach it unvalidated
+  body: unknown;
   connectedAccountId?: string;
+  fromHandle?: string;
   files?: Array<EmailAttachment>;
   inReplyTo?: string;
 };

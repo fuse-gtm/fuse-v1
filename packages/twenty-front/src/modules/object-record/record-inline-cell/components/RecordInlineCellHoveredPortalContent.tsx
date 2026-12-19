@@ -1,6 +1,6 @@
 import { RecordInlineCellHoveredPortal } from '@/object-record/record-inline-cell/components/RecordInlineCellHoveredPortal';
 import { styled } from '@linaria/react';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledRecordTableCellHoveredPortalContent = styled.div<{
   readonly?: boolean;
@@ -9,14 +9,17 @@ const StyledRecordTableCellHoveredPortalContent = styled.div<{
   align-items: center;
   display: flex;
   gap: ${themeCssVariables.spacing[1]};
-  justify-content: ${({ isCentered }) =>
-    isCentered === true ? 'center' : 'normal'};
+  justify-content: ${({ isCentered }) => (isCentered ? 'center' : 'normal')};
 
   width: 100%;
 `;
 
 const StyledInlineCellBaseContainer = styled.div<{ readonly: boolean }>`
   align-items: center;
+  background: var(
+    --record-card-background-color,
+    ${themeCssVariables.background.primary}
+  );
   box-sizing: border-box;
   display: flex;
   gap: ${themeCssVariables.spacing[1]};

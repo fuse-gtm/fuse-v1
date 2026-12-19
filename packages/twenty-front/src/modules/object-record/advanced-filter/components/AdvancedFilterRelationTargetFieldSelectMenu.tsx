@@ -1,80 +1,66 @@
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { isManyToOneRelationField } from '@/object-metadata/utils/isManyToOneRelationField';
-import { useAdvancedFilterFieldSelectDropdown } from '@/object-record/advanced-filter/hooks/useAdvancedFilterFieldSelectDropdown';
 import { useApplyAdvancedFilterRelationTargetField } from '@/object-record/advanced-filter/hooks/useApplyAdvancedFilterRelationTargetField';
+import { AdvancedFilterContext } from '@/object-record/advanced-filter/states/context/AdvancedFilterContext';
+import { useApplyAdvancedFilterSourceField } from '@/object-record/advanced-filter/hooks/useApplyAdvancedFilterSourceField';
 import { usePushFocusForLeafFieldValuePicker } from '@/object-record/advanced-filter/hooks/usePushFocusForLeafFieldValuePicker';
-import { fieldMetadataItemUsedInDropdownComponentSelector } from '@/object-record/object-filter-dropdown/states/fieldMetadataItemUsedInDropdownComponentSelector';
-import { objectFilterDropdownIsSelectingRelationTargetFieldComponentState } from '@/object-record/object-filter-dropdown/states/objectFilterDropdownIsSelectingRelationTargetFieldComponentState';
 import { useFilterableFieldMetadataItems } from '@/object-record/record-filter/hooks/useFilterableFieldMetadataItems';
-import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { DropdownMenuHeader } from '@/ui/layout/dropdown/components/DropdownMenuHeader/DropdownMenuHeader';
-import { DropdownMenuHeaderLeftComponent } from '@/ui/layout/dropdown/components/DropdownMenuHeader/internal/DropdownMenuHeaderLeftComponent';
-import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
-import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
-import { SelectableList } from '@/ui/layout/selectable-list/components/SelectableList';
-import { SelectableListItem } from '@/ui/layout/selectable-list/components/SelectableListItem';
-import { selectedItemIdComponentState } from '@/ui/layout/selectable-list/states/selectedItemIdComponentState';
-import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
-import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
-import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
+import { objectMetadataItemsByIdMapSelector } from '@/object-metadata/states/objectMetadataItemsByIdMapSelector';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { isDefined } from 'twenty-shared/utils';
-import { IconChevronLeft, useIcons } from 'twenty-ui/icon';
-import { MenuItem } from 'twenty-ui/navigation';
+import { SelectOptionIcon } from '@/ui/input/components/SelectOptionIcon';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { IconUserCircle } from 'twenty-ui/icon';
+import { useIcons } from 'twenty-ui/icon/provider';
+import { useLingui } from '@lingui/react/macro';
+import { useContext } from 'react';
 
 type AdvancedFilterRelationTargetFieldSelectMenuProps = {
   recordFilterId: string;
+  sourceFieldMetadataItem: FieldMetadataItem;
 };
 
 export const AdvancedFilterRelationTargetFieldSelectMenu = ({
   recordFilterId,
+  sourceFieldMetadataItem,
 }: AdvancedFilterRelationTargetFieldSelectMenuProps) => {
+  const { t } = useLingui();
   const { getIcon } = useIcons();
-
-  const sourceFieldMetadataItem = useAtomComponentSelectorValue(
-    fieldMetadataItemUsedInDropdownComponentSelector,
+  const { shouldOfferRecordEntryForEveryRelation } = useContext(
+    AdvancedFilterContext,
   );
-
-  const setObjectFilterDropdownIsSelectingRelationTargetField =
-    useSetAtomComponentState(
-      objectFilterDropdownIsSelectingRelationTargetFieldComponentState,
-    );
-
-  const { closeAdvancedFilterFieldSelectDropdown } =
-    useAdvancedFilterFieldSelectDropdown(recordFilterId);
-
   const { applyAdvancedFilterRelationTargetField } =
     useApplyAdvancedFilterRelationTargetField();
-
+  const { applyAdvancedFilterSourceField } =
+    useApplyAdvancedFilterSourceField();
   const { pushFocusForLeafFieldValuePicker } =
     usePushFocusForLeafFieldValuePicker();
-
-  const { advancedFilterFieldSelectDropdownId } =
-    useAdvancedFilterFieldSelectDropdown(recordFilterId);
-
-  const selectedItemId = useAtomComponentStateValue(
-    selectedItemIdComponentState,
-    advancedFilterFieldSelectDropdownId,
+  const objectMetadataItemsByIdMap = useAtomStateValue(
+    objectMetadataItemsByIdMapSelector,
   );
-
-  const targetObjectMetadataId =
-    isDefined(sourceFieldMetadataItem) &&
-    isManyToOneRelationField(sourceFieldMetadataItem)
-      ? sourceFieldMetadataItem.relation.targetObjectMetadata.id
-      : null;
-
+  const targetObjectMetadataId = isManyToOneRelationField(
+    sourceFieldMetadataItem,
+  )
+    ? sourceFieldMetadataItem.relation.targetObjectMetadata.id
+    : null;
   const { filterableFieldMetadataItems: relationTargetFields } =
     useFilterableFieldMetadataItems(targetObjectMetadataId ?? '');
 
-  if (
-    !isDefined(sourceFieldMetadataItem) ||
-    !isManyToOneRelationField(sourceFieldMetadataItem)
-  ) {
+  if (!isManyToOneRelationField(sourceFieldMetadataItem)) {
     return null;
   }
 
-  const handleSubMenuBack = () => {
-    setObjectFilterDropdownIsSelectingRelationTargetField(false);
-  };
+  const isWorkspaceMemberTarget =
+    sourceFieldMetadataItem.relation.targetObjectMetadata.nameSingular ===
+    StandardObjectNameSingular.WorkspaceMember;
+
+  const recordEntryObjectMetadataItem =
+    isWorkspaceMemberTarget || shouldOfferRecordEntryForEveryRelation
+      ? objectMetadataItemsByIdMap.get(
+          sourceFieldMetadataItem.relation.targetObjectMetadata.id,
+        )
+      : undefined;
 
   const handleSelectTargetField = (
     relationTargetFieldMetadataItem: FieldMetadataItem,
@@ -84,55 +70,53 @@ export const AdvancedFilterRelationTargetFieldSelectMenu = ({
       relationTargetFieldMetadataItem,
       recordFilterId,
     });
-
     pushFocusForLeafFieldValuePicker(relationTargetFieldMetadataItem);
-
-    setObjectFilterDropdownIsSelectingRelationTargetField(false);
-    closeAdvancedFilterFieldSelectDropdown();
   };
 
-  const selectableItemIdArray = relationTargetFields.map((field) => field.id);
+  const handleSelectRelationRecord = () => {
+    applyAdvancedFilterSourceField({
+      sourceFieldMetadataItem,
+      recordFilterId,
+    });
+  };
 
   return (
-    <DropdownContent widthInPixels={GenericDropdownContentWidth.ExtraLarge}>
-      <DropdownMenuHeader
-        StartComponent={
-          <DropdownMenuHeaderLeftComponent
-            onClick={handleSubMenuBack}
-            Icon={IconChevronLeft}
-          />
-        }
+    <>
+      <Dropdown.Back
+        aria-label={t`${sourceFieldMetadataItem.label}, back to fields`}
       >
         {sourceFieldMetadataItem.label}
-      </DropdownMenuHeader>
-      <DropdownMenuItemsContainer>
-        <SelectableList
-          focusId={advancedFilterFieldSelectDropdownId}
-          selectableItemIdArray={selectableItemIdArray}
-          selectableListInstanceId={advancedFilterFieldSelectDropdownId}
-        >
-          {relationTargetFields.map((targetField, index) => (
-            <SelectableListItem
-              itemId={targetField.id}
-              key={`select-filter-relation-${index}`}
-              onEnter={() => {
-                handleSelectTargetField(targetField);
-              }}
+      </Dropdown.Back>
+      <Dropdown.Section>
+        {isDefined(recordEntryObjectMetadataItem) && (
+          <>
+            <Dropdown.ActionItem
+              onClick={handleSelectRelationRecord}
+              startIcon={
+                isWorkspaceMemberTarget ? (
+                  <IconUserCircle />
+                ) : (
+                  <SelectOptionIcon
+                    Icon={getIcon(recordEntryObjectMetadataItem.icon)}
+                  />
+                )
+              }
             >
-              <MenuItem
-                focused={selectedItemId === targetField.id}
-                key={`select-filter-relation-${index}`}
-                testId={`select-filter-relation-${index}`}
-                onClick={() => {
-                  handleSelectTargetField(targetField);
-                }}
-                text={targetField.label}
-                LeftIcon={getIcon(targetField.icon)}
-              />
-            </SelectableListItem>
-          ))}
-        </SelectableList>
-      </DropdownMenuItemsContainer>
-    </DropdownContent>
+              {recordEntryObjectMetadataItem.labelSingular}
+            </Dropdown.ActionItem>
+            <Dropdown.Separator />
+          </>
+        )}
+        {relationTargetFields.map((targetField) => (
+          <Dropdown.ActionItem
+            key={targetField.id}
+            onClick={() => handleSelectTargetField(targetField)}
+            startIcon={<SelectOptionIcon Icon={getIcon(targetField.icon)} />}
+          >
+            {targetField.label}
+          </Dropdown.ActionItem>
+        ))}
+      </Dropdown.Section>
+    </>
   );
 };

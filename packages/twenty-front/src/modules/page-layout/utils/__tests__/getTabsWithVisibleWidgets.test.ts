@@ -1,6 +1,13 @@
+import { EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT } from '@/conditional-availability/conditional-availability-user-context/constants/EmptyConditionalAvailabilityCurrentUserContext';
 import { type PageLayoutTab } from '@/page-layout/types/PageLayoutTab';
+import { buildWidgetVisibilityContext } from '@/page-layout/utils/buildWidgetVisibilityContext';
 import { getTabsWithVisibleWidgets } from '@/page-layout/utils/getTabsWithVisibleWidgets';
 import {
+  buildDeviceConditionalEvaluationNode,
+  type ConditionalEvaluationNode,
+} from 'twenty-shared/conditional-evaluation';
+import {
+  PageLayoutTabLayoutMode,
   WidgetConfigurationType,
   WidgetType,
 } from '~/generated-metadata/graphql';
@@ -8,8 +15,10 @@ import {
 describe('getTabsWithVisibleWidgets', () => {
   const createMockWidget = (
     id: string,
-    conditionalDisplay?: any,
+    conditionalAvailability?: ConditionalEvaluationNode,
   ): PageLayoutTab['widgets'][0] => ({
+    isSystemSideEffect: false,
+    universalIdentifier: 'universal-identifier-mock',
     __typename: 'PageLayoutWidget',
     id,
     applicationId: '',
@@ -18,8 +27,9 @@ describe('getTabsWithVisibleWidgets', () => {
     title: `Widget ${id}`,
     type: WidgetType.FIELDS,
     objectMetadataId: null,
-    gridPosition: {
-      __typename: 'GridPosition',
+    position: {
+      layoutMode: PageLayoutTabLayoutMode.GRID,
+      __typename: 'PageLayoutWidgetGridPosition',
       row: 0,
       column: 0,
       rowSpan: 1,
@@ -33,13 +43,15 @@ describe('getTabsWithVisibleWidgets', () => {
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
     deletedAt: null,
-    conditionalDisplay,
+    conditionalAvailability,
   });
 
   const createMockTab = (
     id: string,
     widgets: PageLayoutTab['widgets'],
   ): PageLayoutTab => ({
+    isSystemSideEffect: false,
+    universalIdentifier: 'universal-identifier-mock',
     __typename: 'PageLayoutTab',
     applicationId: '',
     id,
@@ -58,18 +70,23 @@ describe('getTabsWithVisibleWidgets', () => {
       const tabs = [
         createMockTab('tab-1', [createMockWidget('widget-1')]),
         createMockTab('tab-2', [
-          createMockWidget('widget-2', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-2',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
         createMockTab('tab-3', [createMockWidget('widget-3')]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
@@ -83,17 +100,22 @@ describe('getTabsWithVisibleWidgets', () => {
       const tabs = [
         createMockTab('tab-1', [
           createMockWidget('widget-1'),
-          createMockWidget('widget-2', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-2',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -104,22 +126,28 @@ describe('getTabsWithVisibleWidgets', () => {
     it('should return first tab when all tabs have no visible widgets', () => {
       const tabs = [
         createMockTab('tab-1', [
-          createMockWidget('widget-1', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-1',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
         createMockTab('tab-2', [
-          createMockWidget('widget-2', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-2',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -135,9 +163,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -150,9 +182,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -166,18 +202,23 @@ describe('getTabsWithVisibleWidgets', () => {
       const tabs = [
         createMockTab('tab-1', [createMockWidget('widget-1')]),
         createMockTab('tab-2', [
-          createMockWidget('widget-2', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-2',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
         createMockTab('tab-3', [createMockWidget('widget-3')]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(3);
@@ -188,21 +229,26 @@ describe('getTabsWithVisibleWidgets', () => {
       const tabs = [
         createMockTab('tab-1', [
           createMockWidget('widget-1'),
-          createMockWidget('widget-2', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-2',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
-      expect(result[0].widgets).toHaveLength(2); // All widgets kept in edit mode
+      expect(result[0].widgets).toHaveLength(2);
       expect(result[0].widgets[0].id).toBe('widget-1');
       expect(result[0].widgets[1].id).toBe('widget-2');
     });
@@ -212,9 +258,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
@@ -223,27 +273,33 @@ describe('getTabsWithVisibleWidgets', () => {
     it('should keep all widgets even when they would be hidden in read mode', () => {
       const tabs = [
         createMockTab('tab-1', [
-          createMockWidget('widget-1', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-1',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
         createMockTab('tab-2', [
-          createMockWidget('widget-2', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-2',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
-      expect(result[0].widgets).toHaveLength(1); // Kept in edit mode
-      expect(result[1].widgets).toHaveLength(1); // Kept in edit mode
+      expect(result[0].widgets).toHaveLength(1);
+      expect(result[1].widgets).toHaveLength(1);
     });
   });
 
@@ -251,9 +307,13 @@ describe('getTabsWithVisibleWidgets', () => {
     it('should handle empty tabs array', () => {
       const result = getTabsWithVisibleWidgets({
         tabs: [],
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(0);
@@ -262,9 +322,10 @@ describe('getTabsWithVisibleWidgets', () => {
     it('should not mutate the original tabs array', () => {
       const tabs = [
         createMockTab('tab-1', [
-          createMockWidget('widget-1', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-1',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
       ];
       const originalLength = tabs.length;
@@ -272,9 +333,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(tabs).toHaveLength(originalLength);
@@ -286,31 +351,39 @@ describe('getTabsWithVisibleWidgets', () => {
         createMockTab('tab-1', [
           createMockWidget('widget-1'),
           createMockWidget('widget-2'),
-          createMockWidget('widget-3', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-3',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
         createMockTab('tab-2', [
-          createMockWidget('widget-4', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
-          createMockWidget('widget-5', {
-            and: [{ '===': [{ var: 'device' }, 'MOBILE'] }],
-          }),
+          createMockWidget(
+            'widget-4',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
+          createMockWidget(
+            'widget-5',
+            buildDeviceConditionalEvaluationNode('MOBILE'),
+          ),
         ]),
         createMockTab('tab-3', [
           createMockWidget('widget-6'),
-          createMockWidget('widget-7', {
-            and: [{ '===': [{ var: 'device' }, 'DESKTOP'] }],
-          }),
+          createMockWidget(
+            'widget-7',
+            buildDeviceConditionalEvaluationNode('DESKTOP'),
+          ),
         ]),
       ];
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
@@ -318,6 +391,153 @@ describe('getTabsWithVisibleWidgets', () => {
       expect(result[0].widgets).toHaveLength(2);
       expect(result[1].id).toBe('tab-3');
       expect(result[1].widgets).toHaveLength(2);
+    });
+  });
+
+  describe('with record-gated widgets', () => {
+    const createRecordGatedWidget = ({
+      id,
+      functionName,
+    }: {
+      id: string;
+      functionName: 'noneEquals' | 'everyEquals';
+    }): PageLayoutTab['widgets'][0] =>
+      createMockWidget(id, {
+        type: 'FUNCTION_CALL',
+        functionName,
+        arguments: [
+          { type: 'VARIABLE', path: 'selectedRecords' },
+          { type: 'LITERAL', value: 'status' },
+          { type: 'LITERAL', value: 'DRAFT' },
+        ],
+      });
+
+    // `noneEquals`, not `not everyEquals`: they differ on the empty selection held until the record loads.
+    const sentOnlyTab = () =>
+      createMockTab('sent-only', [
+        createRecordGatedWidget({ id: 'widget-1', functionName: 'noneEquals' }),
+      ]);
+
+    it('should drop a tab whose widgets are all gated out by the selected record', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [sentOnlyTab(), createMockTab('always', [createMockWidget('w')])],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+          targetRecord: { id: 'record-1', status: 'DRAFT' },
+        }),
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('always');
+    });
+
+    it('should keep a tab whose widgets the selected record allows', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [sentOnlyTab(), createMockTab('always', [createMockWidget('w')])],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+          targetRecord: { id: 'record-1', status: 'SENT' },
+        }),
+      });
+
+      expect(result).toHaveLength(2);
+      expect(result[0].id).toBe('sent-only');
+    });
+
+    // The record arrives after first render; the second tab keeps the all-empty fallback from masking the result.
+    it('should drop a record-gated tab while no record is given', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [sentOnlyTab(), createMockTab('always', [createMockWidget('w')])],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('always');
+    });
+
+    it('should drop a positively gated tab while no record is given', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [
+          createMockTab('draft-only', [
+            createRecordGatedWidget({
+              id: 'widget-1',
+              functionName: 'everyEquals',
+            }),
+          ]),
+          createMockTab('always', [createMockWidget('w')]),
+        ],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('always');
+    });
+  });
+
+  describe('with a tab rule', () => {
+    const buildContext = ({ isMobile }: { isMobile: boolean }) =>
+      buildWidgetVisibilityContext({
+        currentUserContext: EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+        isMobile,
+        isInSidePanel: false,
+      });
+
+    const tabs = [
+      {
+        ...createMockTab('mobile-only', [createMockWidget('widget-1')]),
+        conditionalAvailability: buildDeviceConditionalEvaluationNode('MOBILE'),
+      },
+      createMockTab('always', [createMockWidget('widget-2')]),
+    ];
+
+    it('should drop a tab whose rule does not match', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: false,
+        context: buildContext({ isMobile: false }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['always']);
+    });
+
+    it('should keep a tab whose rule matches', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: false,
+        context: buildContext({ isMobile: true }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['mobile-only', 'always']);
+    });
+
+    it('should show a tab hidden by its rule in edit mode', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: true,
+        context: buildContext({ isMobile: false }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['mobile-only', 'always']);
     });
   });
 });

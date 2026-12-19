@@ -12,8 +12,12 @@ export const FLAT_VIEW_EDITABLE_PROPERTIES = [
   'anyFieldFilterValue',
   'calendarLayout',
   'calendarFieldMetadataId',
-  'visibility',
+  'calendarEndFieldMetadataId',
+  'listPinnedFieldMetadataId',
+  'isPrivate',
   'mainGroupByFieldMetadataId',
   'shouldHideEmptyGroups',
+  'shouldDisplayGroupsAsTabs',
   'kanbanColumnWidth',
+  'groupLoadLimit',
 ] as const satisfies MetadataEntityPropertyName<'view'>[];

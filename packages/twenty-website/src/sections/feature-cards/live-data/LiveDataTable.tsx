@@ -7,7 +7,7 @@ import {
   IconChevronDown,
   IconLink,
   IconPlus,
-} from '@tabler/icons-react';
+} from '@/icons';
 import { useState } from 'react';
 
 import { sharedAssetUrls } from '@/app-preview/data/shared-asset-urls';
@@ -17,13 +17,14 @@ import { THEME_LIGHT } from 'twenty-ui/theme';
 import { previewFontSize } from '@/app-preview/preview-font-size';
 import { APP_PREVIEW_CHROME } from '@/app-preview/app-preview-chrome';
 import { LIVE_DATA_SCENE } from '@/tokens/feature-scenes/live-data-scene';
+import { EASING, DURATION } from '@/tokens';
 
 // The mini companies table renders the app-preview vocabulary (the same
 // Chip and generated theme the mockup uses); the live-data tints are the
 // scene's own.
 const theme = THEME_LIGHT;
 const SCENE = LIVE_DATA_SCENE;
-const APP_FONT = theme.font.family;
+const APP_FONT = 'var(--font-product), sans-serif';
 const TABLE_CELL_HORIZONTAL_PADDING = 8;
 const TABLER_STROKE = 1.6;
 const DEFAULT_TABLE_WIDTH = 520;
@@ -357,11 +358,11 @@ const StatusChip = styled.div<{ $edited?: boolean; $hoveredByAlice?: boolean }>`
     $hoveredByAlice ? 'scale(1.1)' : 'scale(1)'};
   transform-origin: center;
   transition:
-    background-color 180ms ease,
-    box-shadow 180ms ease,
-    color 180ms ease,
-    transform 180ms ease,
-    width 180ms ease;
+    background-color ${DURATION.xs} ${EASING.gentle},
+    box-shadow ${DURATION.xs} ${EASING.gentle},
+    color ${DURATION.xs} ${EASING.gentle},
+    transform ${DURATION.xs} ${EASING.standard},
+    width ${DURATION.xs} ${EASING.standard};
   white-space: nowrap;
 `;
 

@@ -4,6 +4,6 @@ export type MaterializeCampaignJobData = {
   workspaceId: string;
   campaignId: string;
   messageChannelId: string;
-  emailingDomainId: string;
   recipients: CampaignRecipient[];
+  userWorkspaceId: string;
 };

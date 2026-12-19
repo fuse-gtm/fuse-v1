@@ -1,7 +1,9 @@
 import { type YogaDriverConfig } from '@graphql-yoga/nestjs';
 import * as Sentry from '@sentry/node';
 import GraphQLJSON from 'graphql-type-json';
+import { ApiPath } from 'twenty-shared/types';
 
+import { GRAPHQL_FIELD_RESOLVER_ENHANCERS } from 'src/engine/api/graphql/graphql-config/constants/graphql-field-resolver-enhancers.constant';
 import { NodeEnvironment } from 'src/engine/core-modules/twenty-config/interfaces/node-environment.interface';
 
 import { AdminPanelGraphQLApiModule } from 'src/engine/api/graphql/admin-panel-graphql-api.module';
@@ -27,9 +29,10 @@ export const adminPanelModuleFactory = async (
     autoSchemaFile: true,
     include: [AdminPanelGraphQLApiModule],
     resolverSchemaScope: 'admin',
+    fieldResolverEnhancers: GRAPHQL_FIELD_RESOLVER_ENHANCERS,
     buildSchemaOptions: {},
     renderGraphiQL() {
-      return renderApolloPlayground({ path: 'admin-panel' });
+      return renderApolloPlayground({ path: ApiPath.AdminPanel });
     },
     resolvers: { JSON: GraphQLJSON },
     plugins: [
@@ -50,7 +53,7 @@ export const adminPanelModuleFactory = async (
         checkDuplicateRootResolvers: true,
       }),
     ],
-    path: '/admin-panel',
+    path: `/${ApiPath.AdminPanel}`,
     context: () => ({
       loaders: dataloaderService.createLoaders(),
     }),
@@ -58,7 +61,7 @@ export const adminPanelModuleFactory = async (
 
   if (twentyConfigService.get('NODE_ENV') === NodeEnvironment.DEVELOPMENT) {
     config.renderGraphiQL = () => {
-      return renderApolloPlayground({ path: 'admin-panel' });
+      return renderApolloPlayground({ path: ApiPath.AdminPanel });
     };
   }
 

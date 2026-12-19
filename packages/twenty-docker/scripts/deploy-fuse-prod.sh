@@ -109,8 +109,8 @@ if [ -z "${SERVER_URL:-}" ]; then
   exit 1
 fi
 
-if [ -z "${APP_SECRET:-}" ]; then
-  echo "APP_SECRET must be set in $ENV_FILE" >&2
+if [ -z "${ENCRYPTION_KEY:-}" ] && [ -z "${APP_SECRET:-}" ]; then
+  echo "ENCRYPTION_KEY or legacy APP_SECRET must be set in $ENV_FILE" >&2
   exit 1
 fi
 

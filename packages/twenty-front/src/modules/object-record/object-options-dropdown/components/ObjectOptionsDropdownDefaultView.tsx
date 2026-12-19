@@ -1,7 +1,9 @@
-import { OBJECT_OPTIONS_DROPDOWN_ID } from '@/object-record/object-options-dropdown/constants/ObjectOptionsDropdownId';
+import { ListItemButton } from 'twenty-ui/components/navigation';
+import { ListItem } from 'twenty-ui/primitives/navigation';
+import { SelectOptionIcon } from '@/ui/input/components/SelectOptionIcon';
 import { useObjectOptionsDropdown } from '@/object-record/object-options-dropdown/hooks/useObjectOptionsDropdown';
 import { visibleRecordFieldsComponentSelector } from '@/object-record/record-field/states/visibleRecordFieldsComponentSelector';
-import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
+import { LegacyDropdownContent } from '@/ui/layout/dropdown/components/LegacyDropdownContent';
 import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
 import { DropdownMenuSeparator } from '@/ui/layout/dropdown/components/DropdownMenuSeparator';
 import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
@@ -13,19 +15,21 @@ import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/use
 import { useGetCurrentViewOnly } from '@/views/hooks/useGetCurrentViewOnly';
 import { useOpenCreateViewDropdown } from '@/views/hooks/useOpenCreateViewDropown';
 import { useLingui } from '@lingui/react/macro';
+import { createPath, useLocation } from 'react-router-dom';
 import {
   IconCopy,
   IconLayout,
   IconListDetails,
   IconLock,
-  useIcons,
 } from 'twenty-ui/icon';
-import { MenuItem } from 'twenty-ui/navigation';
+import { useIcons } from 'twenty-ui/icon/provider';
 import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 export const ObjectOptionsDropdownDefaultView = () => {
   const { t } = useLingui();
-  const { recordIndexId, onContentChange } = useObjectOptionsDropdown();
+  const { recordIndexId, onContentChange, dropdownId } =
+    useObjectOptionsDropdown();
 
   const { currentView } = useGetCurrentViewOnly();
 
@@ -36,45 +40,52 @@ export const ObjectOptionsDropdownDefaultView = () => {
 
   const visibleFieldsCount = visibleRecordFields.length;
 
-  const selectableItemIdArray = [
+  const selectableItemIdArray = doNotTranslate([
     'Fields',
     'Copy link to view',
     'Create custom view',
-  ];
+  ]);
 
   const selectedItemId = useAtomComponentStateValue(
     selectedItemIdComponentState,
-    OBJECT_OPTIONS_DROPDOWN_ID,
+    dropdownId,
   );
 
   const { openCreateViewDropdown } = useOpenCreateViewDropdown(recordIndexId);
   const { closeDropdown } = useCloseDropdown();
 
   const handleCreateCustomView = () => {
-    closeDropdown(OBJECT_OPTIONS_DROPDOWN_ID);
+    closeDropdown(dropdownId);
 
     openCreateViewDropdown(currentView);
   };
 
   const { copyToClipboard } = useCopyToClipboard();
+  const location = useLocation();
+
+  const handleCopyLinkToView = () => {
+    copyToClipboard(
+      new URL(createPath(location), window.location.origin).toString(),
+      t`Link copied to clipboard`,
+    );
+  };
 
   const { getIcon } = useIcons();
   const MainIcon = getIcon(currentView?.icon);
 
   return (
-    <DropdownContent>
+    <LegacyDropdownContent>
       <DropdownMenuItemsContainer scrollable={false}>
-        <MenuItem
-          text={t`Default View`}
-          LeftIcon={MainIcon}
-          RightIcon={IconLock}
+        <ListItem
+          startIcon={<SelectOptionIcon Icon={MainIcon} />}
+          endIcon={<IconLock />}
           disabled={true}
-        />
+        >{t`Default View`}</ListItem>
       </DropdownMenuItemsContainer>
       <DropdownMenuSeparator />
       <SelectableList
-        selectableListInstanceId={OBJECT_OPTIONS_DROPDOWN_ID}
-        focusId={OBJECT_OPTIONS_DROPDOWN_ID}
+        selectableListInstanceId={dropdownId}
+        focusId={dropdownId}
         selectableItemIdArray={selectableItemIdArray}
       >
         <DropdownMenuItemsContainer scrollable={false}>
@@ -82,50 +93,40 @@ export const ObjectOptionsDropdownDefaultView = () => {
             itemId="Fields"
             onEnter={() => onContentChange('fields')}
           >
-            <MenuItem
+            <ListItemButton
               focused={selectedItemId === 'Fields'}
               onClick={() => onContentChange('fields')}
-              LeftIcon={IconListDetails}
-              text={t`Fields`}
-              contextualText={t`${visibleFieldsCount} shown`}
-              contextualTextPosition="right"
-              hasSubMenu
-            />
+              startIcon={<IconListDetails />}
+              description={t`${visibleFieldsCount} selected`}
+              descriptionPlacement="end"
+              hasSubmenu
+            >{t`Fields`}</ListItemButton>
           </SelectableListItem>
         </DropdownMenuItemsContainer>
         <DropdownMenuSeparator />
         <DropdownMenuItemsContainer scrollable={false}>
           <SelectableListItem
             itemId="Copy link to view"
-            onEnter={() => {
-              const currentUrl = window.location.href;
-              copyToClipboard(currentUrl, t`Link copied to clipboard`);
-            }}
+            onEnter={handleCopyLinkToView}
           >
-            <MenuItem
+            <ListItemButton
               focused={selectedItemId === 'Copy link to view'}
-              onClick={() => {
-                const currentUrl = window.location.href;
-                copyToClipboard(currentUrl, t`Link copied to clipboard`);
-              }}
-              LeftIcon={IconCopy}
-              text={t`Copy link to view`}
-            />
+              onClick={handleCopyLinkToView}
+              startIcon={<IconCopy />}
+            >{t`Copy link to view`}</ListItemButton>
           </SelectableListItem>
           <SelectableListItem
             itemId="Create custom view"
             onEnter={handleCreateCustomView}
           >
-            <MenuItem
+            <ListItemButton
               focused={selectedItemId === 'Create custom view'}
               onClick={handleCreateCustomView}
-              LeftIcon={IconLayout}
-              text={t`Create custom view`}
-              contextualTextPosition="right"
-            />
+              startIcon={<IconLayout />}
+            >{t`Create custom view`}</ListItemButton>
           </SelectableListItem>
         </DropdownMenuItemsContainer>
       </SelectableList>
-    </DropdownContent>
+    </LegacyDropdownContent>
   );
 };

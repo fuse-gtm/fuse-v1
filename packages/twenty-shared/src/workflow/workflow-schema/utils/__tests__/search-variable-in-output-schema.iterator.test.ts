@@ -2,7 +2,7 @@ import { FieldMetadataType } from '@/types/FieldMetadataType';
 import {
   type IteratorOutputSchema,
   type RecordOutputSchemaV2,
-} from '../../types/output-schema.type';
+} from '../../types/OutputSchema';
 import { searchVariableInOutputSchema } from '../search-variable-in-output-schema';
 
 const searchVariableThroughIteratorOutputSchema = ({
@@ -76,6 +76,24 @@ describe('searchVariableInOutputSchema - iterator output schema', () => {
     });
   });
 
+  it.each([{}, { currentItem: null }])(
+    'should return an unresolved variable for an incomplete iterator schema %j',
+    (schema) => {
+      const result = searchVariableInOutputSchema({
+        schema,
+        stepType: 'ITERATOR',
+        stepName: 'Iterate Companies',
+        rawVariableName: '{{step1.currentItem.name}}',
+        isFullRecord: false,
+      });
+
+      expect(result).toEqual({
+        variableLabel: undefined,
+        variablePathLabel: undefined,
+      });
+    },
+  );
+
   it('should handle hasProcessedAllItems variable correctly', () => {
     const result = searchVariableThroughIteratorOutputSchema({
       stepName: 'Iterate Companies',
@@ -105,6 +123,21 @@ describe('searchVariableInOutputSchema - iterator output schema', () => {
       variableType: FieldMetadataType.TEXT,
       fieldMetadataId: 'company-name-metadata-id',
       compositeFieldSubFieldName: undefined,
+    });
+  });
+
+  it('should handle selecting the whole currentItem correctly', () => {
+    const result = searchVariableThroughIteratorOutputSchema({
+      stepName: 'Iterate Companies',
+      iteratorOutputSchema: mockIteratorSchema,
+      rawVariableName: '{{step1.currentItem}}',
+      isFullRecord: false,
+    });
+
+    expect(result).toEqual({
+      variableLabel: 'Current Item',
+      variablePathLabel: 'Iterate Companies > Current Item',
+      variableType: 'unknown',
     });
   });
 

@@ -1,5 +1,5 @@
 import { t } from '@lingui/core/macro';
-import { type FileFolder } from 'twenty-shared/types';
+import { type FileFolder, type ServerFileFolder } from 'twenty-shared/types';
 
 import { ALLOWED_EXTENSIONS_BY_APPLICATION_FILE_FOLDER } from 'src/engine/core-modules/file-storage/constants/allowed-extensions-by-application-file-folder.constant';
 import { type ResourcePathValidationResult } from 'src/engine/core-modules/file-storage/types/resource-path-validation-result.type';
@@ -8,15 +8,12 @@ import { hasAllowedExtension } from 'src/engine/core-modules/file-storage/utils/
 export const validateFileExtension = ({
   resourcePath,
   fileFolder,
+  allowedExtensions = ALLOWED_EXTENSIONS_BY_APPLICATION_FILE_FOLDER[fileFolder],
 }: {
   resourcePath: string;
-  fileFolder: FileFolder;
+  fileFolder: FileFolder | ServerFileFolder;
+  allowedExtensions?: Readonly<Record<string, true>>;
 }): ResourcePathValidationResult => {
-  const allowedExtensions =
-    ALLOWED_EXTENSIONS_BY_APPLICATION_FILE_FOLDER[
-      fileFolder as keyof typeof ALLOWED_EXTENSIONS_BY_APPLICATION_FILE_FOLDER
-    ];
-
   if (!allowedExtensions) {
     return { isValid: true };
   }

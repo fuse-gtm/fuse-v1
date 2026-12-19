@@ -1,51 +1,76 @@
 import { css } from '@linaria/core';
-import { Aleo, Azeret_Mono, Host_Grotesk, VT323 } from 'next/font/google';
+import localFont from 'next/font/local';
 import { type ReactNode } from 'react';
 
-import { getLocaleMessages } from '@/platform/i18n/get-locale-messages';
+import { MESSAGES_BY_LOCALE } from '@/platform/i18n/messages-by-locale';
 import {
   getRouteI18n,
   type LocaleRouteParams,
 } from '@/platform/i18n/get-route-i18n';
 import { ContactCalModalRoot } from '@/contact-cal';
+import { PartnerAttributionEffect } from '@/partner-attribution';
+import { SmoothAnchorScrollEffect } from '@/platform/motion';
 import { I18nProvider } from '@/platform/i18n/I18nProvider';
-import { localeToUrlSegment } from '@/platform/i18n/locale-to-url-segment';
 import { resolveLocaleParam } from '@/platform/i18n/resolve-locale-param';
 import { WEBSITE_LOCALE_LIST } from '@/platform/i18n/website-locale-list';
 import { color, fontFamily, tokenCssVariables } from '@/tokens';
 
-const hostGrotesk = Host_Grotesk({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600'],
+const hostGrotesk = localFont({
+  src: '../../fonts/host-grotesk-latin-variable.woff2',
+  weight: '300 800',
+  style: 'normal',
   variable: '--font-sans',
   display: 'swap',
 });
 
-const aleo = Aleo({
-  subsets: ['latin'],
-  weight: ['300'],
+const aleo = localFont({
+  src: '../../fonts/aleo-latin-300.woff2',
+  weight: '300',
+  style: 'normal',
   variable: '--font-serif',
   display: 'swap',
 });
 
-const azeretMono = Azeret_Mono({
-  subsets: ['latin'],
-  weight: ['300', '500'],
+const azeretMono = localFont({
+  src: '../../fonts/azeret-mono-latin-variable.woff2',
+  weight: '100 900',
+  style: 'normal',
   variable: '--font-mono',
   display: 'swap',
 });
 
-const vt323 = VT323({
-  subsets: ['latin'],
+const vt323 = localFont({
+  src: '../../fonts/vt323-latin-400.woff2',
   weight: '400',
+  style: 'normal',
   variable: '--font-retro',
   display: 'swap',
 });
 
+// Pinned to the classic Inter v12 twenty-front self-hosts, so mockups match the product pixel for pixel.
+const inter = localFont({
+  src: [
+    {
+      path: '../../fonts/inter-latin-400.woff2',
+      weight: '400',
+      style: 'normal',
+    },
+    {
+      path: '../../fonts/inter-latin-500.woff2',
+      weight: '500',
+      style: 'normal',
+    },
+    {
+      path: '../../fonts/inter-latin-600.woff2',
+      weight: '600',
+      style: 'normal',
+    },
+  ],
+  variable: '--font-product',
+  display: 'swap',
+});
+
 const globalStyles = css`
-  /* One root rule instead of per-component guards: motion collapses to
-     instant for users who prefer reduced motion. State still applies;
-     only the travel disappears. */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -76,9 +101,7 @@ const globalStyles = css`
 export const dynamicParams = false;
 
 export const generateStaticParams = (): LocaleRouteParams[] =>
-  WEBSITE_LOCALE_LIST.map((locale) => ({
-    locale: localeToUrlSegment(locale),
-  }));
+  WEBSITE_LOCALE_LIST.map((locale) => ({ locale }));
 
 const LocaleLayout = async ({
   children,
@@ -93,9 +116,11 @@ const LocaleLayout = async ({
   return (
     <html lang={locale}>
       <body
-        className={`${tokenCssVariables} ${globalStyles} ${hostGrotesk.variable} ${aleo.variable} ${azeretMono.variable} ${vt323.variable}`}
+        className={`${tokenCssVariables} ${globalStyles} ${hostGrotesk.variable} ${aleo.variable} ${azeretMono.variable} ${vt323.variable} ${inter.variable}`}
       >
-        <I18nProvider locale={locale} messages={getLocaleMessages(locale)}>
+        <PartnerAttributionEffect />
+        <SmoothAnchorScrollEffect />
+        <I18nProvider locale={locale} messages={MESSAGES_BY_LOCALE[locale]}>
           <ContactCalModalRoot>{children}</ContactCalModalRoot>
         </I18nProvider>
       </body>

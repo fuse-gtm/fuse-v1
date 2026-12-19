@@ -1,20 +1,29 @@
+import { usePageLayoutContentContext } from '@/page-layout/contexts/PageLayoutContentContext';
+import { useCurrentPageLayoutOrThrow } from '@/page-layout/hooks/useCurrentPageLayoutOrThrow';
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
 import { PageLayoutWidgetForbiddenDisplay } from '@/page-layout/widgets/components/PageLayoutWidgetForbiddenDisplay';
 import { PageLayoutWidgetInvalidConfigDisplay } from '@/page-layout/widgets/components/PageLayoutWidgetInvalidConfigDisplay';
 import { WidgetContentRenderer } from '@/page-layout/widgets/components/WidgetContentRenderer';
 import { WidgetComponentInstanceContext } from '@/page-layout/widgets/states/contexts/WidgetComponentInstanceContext';
 import { type WidgetAccessDenialInfo } from '@/page-layout/widgets/types/WidgetAccessDenialInfo';
-import { type WidgetAction } from '@/page-layout/widgets/types/WidgetAction';
 import { type WidgetCardVariant } from '@/page-layout/widgets/types/WidgetCardVariant';
+import { getWidgetCardContentPadding } from '@/page-layout/widgets/utils/getWidgetCardContentPadding';
+import { isViewportFillingWidget } from '@/page-layout/widgets/utils/isViewportFillingWidget';
 import { WidgetCard } from '@/page-layout/widgets/widget-card/components/WidgetCard';
 import { WidgetCardContent } from '@/page-layout/widgets/widget-card/components/WidgetCardContent';
-import { WidgetCardHeader } from '@/page-layout/widgets/widget-card/components/WidgetCardHeader';
+import { PageLayoutWidgetCardHeader } from '@/page-layout/widgets/widget-card/components/PageLayoutWidgetCardHeader';
 import { styled } from '@linaria/react';
-import { type MouseEvent, useContext } from 'react';
+import { Trans } from '@lingui/react/macro';
+import { type MouseEvent } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { IconLock } from 'twenty-ui/icon';
-import { ThemeContext } from 'twenty-ui/theme-constants';
-import { WidgetType } from '~/generated-metadata/graphql';
+import { Text } from 'twenty-ui/primitives/typography';
+import { useTheme } from 'twenty-ui/theme';
+import {
+  PageLayoutTabLayoutMode,
+  PageLayoutType,
+  WidgetType,
+} from '~/generated-metadata/graphql';
 
 const StyledNoAccessContainer = styled.div`
   align-items: center;
@@ -27,17 +36,13 @@ type WidgetCardShellProps = {
   variant: WidgetCardVariant;
   isEditable: boolean;
   isEditing: boolean;
+  isHighlighted?: boolean;
   isDragging: boolean;
   isResizing: boolean;
-  isLastWidget: boolean;
   showHeader: boolean;
+  hasSectionedContent?: boolean;
   hasAccess: boolean;
   restriction: WidgetAccessDenialInfo;
-  actions: WidgetAction[];
-  isInVerticalListTab: boolean;
-  isMobile: boolean;
-  isReorderEnabled: boolean;
-  isDeletingWidgetEnabled: boolean;
   onClick?: () => void;
   onRemove: (e?: MouseEvent) => void;
   onMouseEnter?: () => void;
@@ -49,23 +54,36 @@ export const WidgetCardShell = ({
   variant,
   isEditable,
   isEditing,
+  isHighlighted,
   isDragging,
   isResizing,
-  isLastWidget,
   showHeader,
+  hasSectionedContent = false,
   hasAccess,
   restriction,
-  actions,
-  isInVerticalListTab,
-  isMobile,
-  isReorderEnabled,
-  isDeletingWidgetEnabled,
   onClick,
   onRemove,
   onMouseEnter,
   onMouseLeave,
 }: WidgetCardShellProps) => {
-  const { theme } = useContext(ThemeContext);
+  const theme = useTheme();
+  const { layoutMode, presentation } = usePageLayoutContentContext();
+  const { currentPageLayout } = useCurrentPageLayoutOrThrow();
+
+  const isVerticalList = layoutMode === PageLayoutTabLayoutMode.VERTICAL_LIST;
+  const isFixedHeightIframe =
+    currentPageLayout.type === PageLayoutType.RECORD_PAGE &&
+    isVerticalList &&
+    widget.type === WidgetType.IFRAME &&
+    !isViewportFillingWidget(widget);
+  const contentPadding = getWidgetCardContentPadding({
+    hasSectionedContent,
+    isEditable,
+    pageLayoutType: currentPageLayout.type,
+    presentation,
+    variant,
+    widgetType: widget.type,
+  });
 
   const dataTestId =
     widget.type === WidgetType.FIELDS ? 'record-fields-widget' : widget.id;
@@ -78,9 +96,9 @@ export const WidgetCardShell = ({
         isEditable={isEditable}
         onClick={onClick}
         isEditing={isEditing}
+        isHighlighted={isHighlighted}
         isDragging={isDragging}
         isResizing={isResizing}
-        isLastWidget={isLastWidget}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
         data-widget-id={widget.id}
@@ -88,18 +106,19 @@ export const WidgetCardShell = ({
         className="widget"
       >
         {showHeader && (
-          <WidgetCardHeader
+          <PageLayoutWidgetCardHeader
+            className="widget-card-header"
             widgetId={widget.id}
             variant={variant}
             isInEditMode={isEditable}
+            hasAccess={hasAccess}
             isResizing={isResizing}
-            isReorderEnabled={isReorderEnabled}
-            isDeletingWidgetEnabled={isDeletingWidgetEnabled}
             title={widget.title}
+            isTitleQuiet={hasSectionedContent}
             onRemove={onRemove}
-            actions={actions}
             forbiddenDisplay={
-              !hasAccess && (
+              !hasAccess &&
+              restriction.type !== 'view' && (
                 <PageLayoutWidgetForbiddenDisplay
                   widgetId={widget.id}
                   restriction={restriction}
@@ -113,9 +132,12 @@ export const WidgetCardShell = ({
           variant={variant}
           hasHeader={showHeader}
           isEditable={isEditable}
-          isInVerticalListTab={isInVerticalListTab}
-          isMobile={isMobile}
-          hasInteractiveContent={widget.type === WidgetType.RECORD_TABLE}
+          hasInteractiveContent={
+            widget.type === WidgetType.RECORD_TABLE ||
+            widget.type === WidgetType.STANDALONE_RICH_TEXT
+          }
+          isFixedHeight={isFixedHeightIframe}
+          contentPadding={contentPadding}
         >
           {hasAccess ? (
             <ErrorBoundary
@@ -130,10 +152,16 @@ export const WidgetCardShell = ({
             </ErrorBoundary>
           ) : (
             <StyledNoAccessContainer>
-              <IconLock
-                color={theme.font.color.tertiary}
-                stroke={theme.icon.stroke.sm}
-              />
+              {restriction.type === 'view' ? (
+                <Text color="secondary">
+                  <Trans>View unavailable</Trans>
+                </Text>
+              ) : (
+                <IconLock
+                  color={theme.font.color.tertiary}
+                  stroke={theme.icon.stroke.sm}
+                />
+              )}
             </StyledNoAccessContainer>
           )}
         </WidgetCardContent>

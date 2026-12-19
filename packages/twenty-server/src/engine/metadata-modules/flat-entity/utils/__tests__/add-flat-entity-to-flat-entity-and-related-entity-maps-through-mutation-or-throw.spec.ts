@@ -57,6 +57,8 @@ describe('addFlatEntityToFlatEntityAndRelatedEntityMapsThroughMutationOrThrow', 
       applicationId,
       calendarFieldMetadataId: mockFieldMetadata.id,
       calendarFieldMetadataUniversalIdentifier: fieldUniversalIdentifier,
+      calendarEndFieldMetadataId: mockFieldMetadata.id,
+      calendarEndFieldMetadataUniversalIdentifier: fieldUniversalIdentifier,
     };
 
     const flatEntityAndRelatedMapsToMutate: MetadataFlatEntityAndRelatedFlatEntityMaps<'view'> =
@@ -86,6 +88,14 @@ describe('addFlatEntityToFlatEntityAndRelatedEntityMapsThroughMutationOrThrow', 
     ).toMatchObject(mockView);
 
     expect(
+      flatEntityAndRelatedMapsToMutate.flatViewMaps.universalIdentifierById,
+    ).toEqual({ [viewId]: viewUniversalIdentifier });
+    expect(
+      flatEntityAndRelatedMapsToMutate.flatViewMaps
+        .universalIdentifiersByApplicationId,
+    ).toEqual({ [applicationId]: [viewUniversalIdentifier] });
+
+    expect(
       findFlatEntityByUniversalIdentifier({
         universalIdentifier: objectUniversalIdentifier,
         flatEntityMaps: flatEntityAndRelatedMapsToMutate.flatObjectMetadataMaps,
@@ -103,6 +113,8 @@ describe('addFlatEntityToFlatEntityAndRelatedEntityMapsThroughMutationOrThrow', 
     ).toMatchObject<Partial<FlatFieldMetadata>>({
       calendarViewIds: [mockView.id],
       calendarViewUniversalIdentifiers: [viewUniversalIdentifier],
+      calendarEndViewIds: [mockView.id],
+      calendarEndViewUniversalIdentifiers: [viewUniversalIdentifier],
     });
   });
 });

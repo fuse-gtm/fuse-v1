@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "MIT",
   "engines": {
-    "node": "^24.5.0",
+    "node": "^26.5.1",
     "npm": "please-use-yarn",
     "yarn": ">=4.0.2"
   },
@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "twenty-sdk": "latest",
-    "twenty-client-sdk": "latest"
+    "twenty-client-sdk": "latest",
+    "twenty-ui": "latest"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

@@ -8,7 +8,7 @@ import { FieldMetadataType } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import { v4 as uuidv4 } from 'uuid';
 
-import { ActiveOrSuspendedWorkspaceCommandRunner } from 'src/database/commands/command-runners/active-or-suspended-workspace.command-runner';
+import { ProvisionedWorkspaceCommandRunner } from 'src/database/commands/command-runners/provisioned-workspace.command-runner';
 import { WorkspaceIteratorService } from 'src/database/commands/command-runners/workspace-iterator.service';
 import { type RunOnWorkspaceArgs } from 'src/database/commands/command-runners/workspace.command-runner';
 import { buildNavigationCommandMenuItemOperationsOrThrow } from 'src/database/commands/upgrade-version-command/2-10/utils/build-navigation-command-menu-item-operations-or-throw.util';
@@ -21,6 +21,8 @@ import {
   getExistingOrStandardFlatEntityOrThrow,
   getStandardFlatEntitiesToCreateOrThrow,
 } from 'src/database/commands/upgrade-version-command/2-10/utils/get-standard-flat-entities-to-create-or-throw.util';
+import { computeTwentyStandardApplicationAllFlatEntityMapsPre231 } from 'src/database/commands/upgrade-version-command/2-10/utils/compute-twenty-standard-application-all-flat-entity-maps-pre-2-31.util';
+import { toPre231RecordPageUniversalIdentifier } from 'src/database/commands/upgrade-version-command/2-10/utils/remap-record-page-universal-identifiers-to-pre-2-31.util';
 import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 import { RegisteredWorkspaceCommand } from 'src/engine/core-modules/upgrade/decorators/registered-workspace-command.decorator';
 import { type FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
@@ -33,31 +35,45 @@ import { type FlatViewFieldGroup } from 'src/engine/metadata-modules/flat-view-f
 import { type FlatViewField } from 'src/engine/metadata-modules/flat-view-field/types/flat-view-field.type';
 import { type FlatView } from 'src/engine/metadata-modules/flat-view/types/flat-view.type';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
-import { computeTwentyStandardApplicationAllFlatEntityMaps } from 'src/engine/workspace-manager/twenty-standard-application/utils/twenty-standard-application-all-flat-entity-maps.constant';
 import { WorkspaceMigrationValidateBuildAndRunService } from 'src/engine/workspace-manager/workspace-migration/services/workspace-migration-validate-build-and-run-service';
 
 const getUniversalIdentifiers = (
   entitiesByName: Record<string, { universalIdentifier: string }>,
 ): string[] =>
-  Object.values(entitiesByName).map((entity) => entity.universalIdentifier);
+  Object.values(entitiesByName).map((entity) =>
+    toPre231RecordPageUniversalIdentifier(entity.universalIdentifier),
+  );
 
 const CALL_RECORDING_OBJECT_METADATA_UNIVERSAL_IDENTIFIERS = [
   STANDARD_OBJECTS.callRecording.universalIdentifier,
 ];
 
+// The call relation targets the call object, which a later command creates
+const CALL_RELATION_UNIVERSAL_IDENTIFIERS_ADDED_AFTER_2_10: string[] = [
+  STANDARD_OBJECTS.callRecording.fields.call.universalIdentifier,
+  STANDARD_OBJECTS.callRecording.indexes.callIdIndex.universalIdentifier,
+];
+
+const isAvailableIn210 = (universalIdentifier: string): boolean =>
+  !CALL_RELATION_UNIVERSAL_IDENTIFIERS_ADDED_AFTER_2_10.includes(
+    universalIdentifier,
+  );
+
 const CALL_RECORDING_FIELD_METADATA_UNIVERSAL_IDENTIFIERS = [
   ...getUniversalIdentifiers(STANDARD_OBJECTS.callRecording.fields),
   STANDARD_OBJECTS.calendarEvent.fields.callRecordings.universalIdentifier,
-];
+].filter(isAvailableIn210);
 
 const CALL_RECORDING_INDEX_UNIVERSAL_IDENTIFIERS = getUniversalIdentifiers(
   STANDARD_OBJECTS.callRecording.indexes,
-);
+).filter(isAvailableIn210);
 
 const CALL_RECORDING_VIEW_UNIVERSAL_IDENTIFIERS = [
   STANDARD_OBJECTS.callRecording.views.allCallRecordings.universalIdentifier,
-  STANDARD_OBJECTS.callRecording.views.callRecordingRecordPageFields
-    .universalIdentifier,
+  toPre231RecordPageUniversalIdentifier(
+    STANDARD_OBJECTS.callRecording.views.callRecordingRecordPageFields
+      .universalIdentifier,
+  ),
 ];
 
 const CALL_RECORDING_VIEW_FIELD_GROUP_UNIVERSAL_IDENTIFIERS =
@@ -77,22 +93,32 @@ const CALL_RECORDING_VIEW_FIELD_UNIVERSAL_IDENTIFIERS = [
 ];
 
 const CALL_RECORDING_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS = [
-  STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage
-    .universalIdentifier,
+  toPre231RecordPageUniversalIdentifier(
+    STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage
+      .universalIdentifier,
+  ),
 ];
 
 const CALL_RECORDING_PAGE_LAYOUT_TAB_UNIVERSAL_IDENTIFIERS = [
-  STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs.home
-    .universalIdentifier,
-  STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs
-    .timeline.universalIdentifier,
+  toPre231RecordPageUniversalIdentifier(
+    STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs.home
+      .universalIdentifier,
+  ),
+  toPre231RecordPageUniversalIdentifier(
+    STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs
+      .timeline.universalIdentifier,
+  ),
 ];
 
 const CALL_RECORDING_PAGE_LAYOUT_WIDGET_UNIVERSAL_IDENTIFIERS = [
-  STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs.home
-    .widgets.fields.universalIdentifier,
-  STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs
-    .timeline.widgets.timeline.universalIdentifier,
+  toPre231RecordPageUniversalIdentifier(
+    STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs.home
+      .widgets.fields.universalIdentifier,
+  ),
+  toPre231RecordPageUniversalIdentifier(
+    STANDARD_PAGE_LAYOUT_UNIVERSAL_IDENTIFIERS.callRecordingRecordPage.tabs
+      .timeline.widgets.timeline.universalIdentifier,
+  ),
 ];
 
 // Preserves the shipped 2.10 upgrade path after recordingPreference moved out of
@@ -125,9 +151,12 @@ const buildLegacyCalendarEventRecordingPreferenceFieldMetadata = ({
   isSystemSideEffect: false,
   isNullable: false,
   isUnique: false,
+  isSearchable: false,
+  isAuditLogged: true,
   isUIEditable: true,
+  disabledFieldPermissionActions: null,
   isLabelSyncedWithName: false,
-  standardOverrides: null,
+  overrides: null,
   defaultValue: "'AUTO'",
   settings: null,
   options: [
@@ -161,6 +190,7 @@ const buildLegacyCalendarEventRecordingPreferenceFieldMetadata = ({
   fieldPermissionIds: [],
   kanbanAggregateOperationViewIds: [],
   calendarViewIds: [],
+  calendarEndViewIds: [],
   mainGroupByFieldMetadataViewIds: [],
   createdAt: now,
   updatedAt: now,
@@ -175,10 +205,22 @@ const buildLegacyCalendarEventRecordingPreferenceFieldMetadata = ({
   fieldPermissionUniversalIdentifiers: [],
   kanbanAggregateOperationViewUniversalIdentifiers: [],
   calendarViewUniversalIdentifiers: [],
+  calendarEndViewUniversalIdentifiers: [],
   mainGroupByFieldMetadataViewUniversalIdentifiers: [],
   viewSortIds: [],
   viewSortUniversalIdentifiers: [],
+  searchFieldMetadataIds: [],
+  searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionIds: [],
+  rowLevelPermissionPredicateIds: [],
+  relationRowLevelPermissionPredicateIds: [],
+  workspaceMemberRowLevelPermissionPredicateIds: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
   universalSettings: null,
+  formula: null,
 });
 
 @RegisteredWorkspaceCommand('2.10.0', 1799000055000)
@@ -187,7 +229,7 @@ const buildLegacyCalendarEventRecordingPreferenceFieldMetadata = ({
   description:
     'Create the CallRecording standard metadata in existing workspaces',
 })
-export class SyncCallRecordingStandardObjectsCommand extends ActiveOrSuspendedWorkspaceCommandRunner {
+export class SyncCallRecordingStandardObjectsCommand extends ProvisionedWorkspaceCommandRunner {
   constructor(
     protected readonly workspaceIteratorService: WorkspaceIteratorService,
     private readonly applicationService: ApplicationService,
@@ -247,8 +289,8 @@ export class SyncCallRecordingStandardObjectsCommand extends ActiveOrSuspendedWo
 
     const now = new Date().toISOString();
 
-    const { allFlatEntityMaps: standardAllFlatEntityMaps } =
-      computeTwentyStandardApplicationAllFlatEntityMaps({
+    const standardAllFlatEntityMaps =
+      computeTwentyStandardApplicationAllFlatEntityMapsPre231({
         now,
         workspaceId,
         twentyStandardApplicationId: twentyStandardFlatApplication.id,
@@ -486,8 +528,9 @@ export class SyncCallRecordingStandardObjectsCommand extends ActiveOrSuspendedWo
       allFlatEntityOperationByMetadataName,
     } of collisionRenameMigrations) {
       const renameResult =
-        await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+        await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunLegacyWorkspaceMigration(
           {
+            shouldDeferActions: false,
             isSystemBuild: true,
             applicationUniversalIdentifier,
             workspaceId,
@@ -507,8 +550,9 @@ export class SyncCallRecordingStandardObjectsCommand extends ActiveOrSuspendedWo
     }
 
     const validateAndBuildResult =
-      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunLegacyWorkspaceMigration(
         {
+          shouldDeferActions: false,
           isSystemBuild: true,
           applicationUniversalIdentifier:
             twentyStandardFlatApplication.universalIdentifier,

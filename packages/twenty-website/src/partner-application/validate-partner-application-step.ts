@@ -2,8 +2,9 @@ import {
   PARTNER_APPLICATION_STEP_IDS,
   type PartnerApplicationStepId,
 } from './data/partner-application-step-ids';
+import { TWENTY_EXPERIENCE_NOTES_MIN_LENGTH } from './data/twenty-experience-notes-min-length';
 import { emailFieldSchema } from './email-field-schema';
-import { httpUrlFieldSchema } from './http-url-field-schema';
+import { lenientHttpUrlFieldSchema } from './lenient-http-url-field-schema';
 import { nonNegativeAmountFieldSchema } from './non-negative-amount-field-schema';
 import { type PartnerApplicationState } from './partner-application-state';
 
@@ -14,6 +15,11 @@ const STEP_REQUIRED_FIELDS: Record<
   identity: ['name', 'email', 'company', 'website'],
   profile: ['country', 'typeOfTeam', 'city'],
   expertise: ['partnerScope'],
+  experience: [
+    'twentyExperience',
+    'twentyExperienceNotes',
+    'twentyExperienceProofLink',
+  ],
   commercials: ['hourlyRate', 'projectBudgetMin'],
 };
 
@@ -29,11 +35,12 @@ type FieldFormatCheck = {
     | 'website'
     | 'linkedin'
     | 'calendarLink'
+    | 'twentyExperienceProofLink'
     | 'hourlyRate'
     | 'projectBudgetMin';
   schema:
     | typeof emailFieldSchema
-    | typeof httpUrlFieldSchema
+    | typeof lenientHttpUrlFieldSchema
     | typeof nonNegativeAmountFieldSchema;
   errorCode: 'invalid_email' | 'invalid_url' | 'invalid_amount';
 };
@@ -43,10 +50,25 @@ const STEP_FORMAT_CHECKS: Partial<
 > = {
   identity: [
     { field: 'email', schema: emailFieldSchema, errorCode: 'invalid_email' },
-    { field: 'website', schema: httpUrlFieldSchema, errorCode: 'invalid_url' },
+    {
+      field: 'website',
+      schema: lenientHttpUrlFieldSchema,
+      errorCode: 'invalid_url',
+    },
   ],
   profile: [
-    { field: 'linkedin', schema: httpUrlFieldSchema, errorCode: 'invalid_url' },
+    {
+      field: 'linkedin',
+      schema: lenientHttpUrlFieldSchema,
+      errorCode: 'invalid_url',
+    },
+  ],
+  experience: [
+    {
+      field: 'twentyExperienceProofLink',
+      schema: lenientHttpUrlFieldSchema,
+      errorCode: 'invalid_url',
+    },
   ],
   commercials: [
     {
@@ -61,7 +83,7 @@ const STEP_FORMAT_CHECKS: Partial<
     },
     {
       field: 'calendarLink',
-      schema: httpUrlFieldSchema,
+      schema: lenientHttpUrlFieldSchema,
       errorCode: 'invalid_url',
     },
   ],
@@ -83,6 +105,19 @@ export function validatePartnerApplicationStep(
     if (isEmpty(state[field])) {
       errors[field] = 'required';
     }
+  }
+
+  if (
+    stepId === 'experience' &&
+    errors.twentyExperienceNotes === undefined &&
+    state.twentyExperienceNotes.trim().length <
+      TWENTY_EXPERIENCE_NOTES_MIN_LENGTH
+  ) {
+    errors.twentyExperienceNotes = 'too_short';
+  }
+
+  if (stepId === 'commercials' && !state.acceptsTerms) {
+    errors.acceptsTerms = 'terms_required';
   }
 
   for (const check of STEP_FORMAT_CHECKS[stepId] ?? []) {

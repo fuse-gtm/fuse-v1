@@ -21,7 +21,6 @@ import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentTyp
 import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
-import { ViewBarFilterDropdownIds } from '@/views/constants/ViewBarFilterDropdownIds';
 import { getFilterTypeFromFieldType } from 'twenty-shared/utils';
 import { getTestEnrichedObjectMetadataItemsMock } from '~/testing/utils/getTestEnrichedObjectMetadataItemsMock';
 import { getMockObjectMetadataItemOrThrow } from '~/testing/utils/getMockObjectMetadataItemOrThrow';
@@ -74,7 +73,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
   it('should initialize filter for a basic text field with no existing filter', () => {
     const { result } = renderHook(
       () => {
-        const { initializeFilterOnFieldMetataItemFromViewBarFilterDropdown } =
+        const { initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown } =
           useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown();
 
         const fieldMetadataItemUsedInDropdown = useAtomComponentSelectorValue(
@@ -88,7 +87,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
         );
 
         return {
-          initializeFilterOnFieldMetataItemFromViewBarFilterDropdown,
+          initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown,
           fieldMetadataItemUsedInDropdown,
           objectFilterDropdownFilterIsSelected,
           selectedOperandInDropdown,
@@ -110,7 +109,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
     })?.[0];
 
     act(() => {
-      result.current.initializeFilterOnFieldMetataItemFromViewBarFilterDropdown(
+      result.current.initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown(
         personCityFieldMetadataItemMock,
       );
     });
@@ -126,7 +125,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
   it('should initialize filter with a relation field', () => {
     const { result } = renderHook(
       () => {
-        const { initializeFilterOnFieldMetataItemFromViewBarFilterDropdown } =
+        const { initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown } =
           useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown();
 
         const fieldMetadataItemUsedInDropdown = useAtomComponentSelectorValue(
@@ -140,7 +139,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
         );
 
         return {
-          initializeFilterOnFieldMetataItemFromViewBarFilterDropdown,
+          initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown,
           fieldMetadataItemUsedInDropdown,
           objectFilterDropdownFilterIsSelected,
           selectedOperandInDropdown,
@@ -162,7 +161,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
     })?.[0];
 
     act(() => {
-      result.current.initializeFilterOnFieldMetataItemFromViewBarFilterDropdown(
+      result.current.initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown(
         personCompanyFieldMetadataItemMock,
       );
     });
@@ -173,7 +172,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
     expect(result.current.objectFilterDropdownFilterIsSelected).toBe(true);
     expect(result.current.selectedOperandInDropdown).toBe(defaultOperand);
     expect(mockPushFocusItemToFocusStack).toHaveBeenCalledWith({
-      focusId: ViewBarFilterDropdownIds.MAIN,
+      focusId: 'test',
       component: {
         type: FocusComponentType.DROPDOWN,
         instanceId: personCompanyFieldMetadataItemMock.id,
@@ -187,7 +186,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
   it('should initialize filter with a duplicate field on city', () => {
     const { result } = renderHook(
       () => {
-        const { initializeFilterOnFieldMetataItemFromViewBarFilterDropdown } =
+        const { initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown } =
           useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown();
 
         const fieldMetadataItemUsedInDropdown = useAtomComponentSelectorValue(
@@ -216,7 +215,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
         );
 
         return {
-          initializeFilterOnFieldMetataItemFromViewBarFilterDropdown,
+          initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown,
           fieldMetadataItemUsedInDropdown,
           objectFilterDropdownFilterIsSelected,
           selectedOperandInDropdown,
@@ -257,7 +256,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
     expect(result.current.currentRecordFilters.length).toBe(1);
 
     act(() => {
-      result.current.initializeFilterOnFieldMetataItemFromViewBarFilterDropdown(
+      result.current.initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown(
         personCityFieldMetadataItemMock,
       );
     });
@@ -270,7 +269,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
   it('should initialize filter on a date field correctly', () => {
     const { result } = renderHook(
       () => {
-        const { initializeFilterOnFieldMetataItemFromViewBarFilterDropdown } =
+        const { initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown } =
           useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown();
 
         const fieldMetadataItemUsedInDropdown = useAtomComponentSelectorValue(
@@ -299,7 +298,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
         );
 
         return {
-          initializeFilterOnFieldMetataItemFromViewBarFilterDropdown,
+          initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown,
           fieldMetadataItemUsedInDropdown,
           objectFilterDropdownFilterIsSelected,
           selectedOperandInDropdown,
@@ -320,7 +319,7 @@ describe('useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown', () =
     expect(result.current.currentRecordFilters.length).toBe(0);
 
     act(() => {
-      result.current.initializeFilterOnFieldMetataItemFromViewBarFilterDropdown(
+      result.current.initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown(
         personCreatedAtFieldMetadataItemMock,
       );
     });

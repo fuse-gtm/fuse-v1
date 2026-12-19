@@ -1,24 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
-import { Repository } from 'typeorm';
+import { Any, Not, Repository } from 'typeorm';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
-import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
-import {
-  CalendarEventImportDriverException,
-  CalendarEventImportDriverExceptionCode,
-} from 'src/modules/calendar/calendar-event-import-manager/drivers/exceptions/calendar-event-import-driver.exception';
+import { CalendarEventCleanerService } from 'src/modules/calendar/calendar-event-cleaner/services/calendar-event-cleaner.service';
+import { CALENDAR_RECURRING_EVENT_HORIZON_MS } from 'src/modules/calendar/calendar-event-import-manager/constants/calendar-recurring-event-horizon-ms.constant';
 import {
   CalendarEventImportErrorHandlerService,
   CalendarEventImportSyncStep,
 } from 'src/modules/calendar/calendar-event-import-manager/services/calendar-event-import-exception-handler.service';
-import { CalendarEventsImportService } from 'src/modules/calendar/calendar-event-import-manager/services/calendar-events-import.service';
 import { CalendarGetCalendarEventsService } from 'src/modules/calendar/calendar-event-import-manager/services/calendar-get-events.service';
+import { CalendarRecurringEventWakeUpService } from 'src/modules/calendar/calendar-event-import-manager/services/calendar-recurring-event-wake-up.service';
 import { CalendarChannelSyncStatusService } from 'src/modules/calendar/common/services/calendar-channel-sync-status.service';
+import { type CalendarChannelEventAssociationWorkspaceEntity } from 'src/modules/calendar/common/standard-objects/calendar-channel-event-association.workspace-entity';
 import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
 import { CalendarChannelEntity } from 'src/engine/metadata-modules/calendar-channel/entities/calendar-channel.entity';
 
@@ -28,13 +27,14 @@ export class CalendarFetchEventsService {
   constructor(
     @InjectCacheStorage(CacheStorageNamespace.ModuleCalendar)
     private readonly cacheStorage: CacheStorageService,
-    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
     @InjectRepository(CalendarChannelEntity)
     private readonly calendarChannelRepository: Repository<CalendarChannelEntity>,
     private readonly calendarChannelSyncStatusService: CalendarChannelSyncStatusService,
     private readonly getCalendarEventsService: CalendarGetCalendarEventsService,
     private readonly calendarEventImportErrorHandlerService: CalendarEventImportErrorHandlerService,
-    private readonly calendarEventsImportService: CalendarEventsImportService,
+    private readonly calendarEventCleanerService: CalendarEventCleanerService,
+    private readonly calendarRecurringEventWakeUpService: CalendarRecurringEventWakeUpService,
   ) {}
 
   public async fetchCalendarEvents(
@@ -53,32 +53,91 @@ export class CalendarFetchEventsService {
 
     const authContext = buildSystemAuthContext(workspaceId);
 
-    await this.globalWorkspaceOrmManager.executeInWorkspaceContext(
+    await this.workspaceOrmManager.executeInWorkspaceContext(
       async () => {
         try {
-          const getCalendarEventsResponse =
-            await this.getCalendarEventsService.getCalendarEvents(
-              connectedAccount,
-              calendarChannel.syncCursor || undefined,
-            );
+          const recurringEventHorizon = new Date(
+            Date.now() + CALENDAR_RECURRING_EVENT_HORIZON_MS,
+          );
 
-          const hasFullEvents = getCalendarEventsResponse.fullEvents;
+          const {
+            calendarEventIds,
+            calendarEventIdsToDelete,
+            recurringEventExternalIdsBeyondHorizon,
+            nextSyncCursor,
+          } = await this.getCalendarEventsService.getCalendarEvents({
+            connectedAccount,
+            syncCursor: calendarChannel.syncCursor || undefined,
+            recurringEventHorizon,
+          });
 
-          const calendarEvents = hasFullEvents
-            ? getCalendarEventsResponse.calendarEvents
-            : null;
-          const calendarEventIds = getCalendarEventsResponse.calendarEventIds;
-          const nextSyncCursor = getCalendarEventsResponse.nextSyncCursor;
+          if (calendarEventIdsToDelete.length > 0) {
+            const calendarChannelEventAssociationRepository =
+              this.workspaceOrmManager.getRepositoryWithoutPermissionChecks<CalendarChannelEventAssociationWorkspaceEntity>(
+                'calendarChannelEventAssociation',
+              );
 
-          if (!calendarEvents || calendarEvents?.length === 0) {
-            await this.calendarChannelRepository.update(
-              { id: calendarChannel.id, workspaceId },
+            const associationsToDelete =
+              await calendarChannelEventAssociationRepository.find({
+                where: [
+                  {
+                    eventExternalId: Any(calendarEventIdsToDelete),
+                    calendarChannelId: calendarChannel.id,
+                  },
+                  {
+                    recurringEventExternalId: Any(calendarEventIdsToDelete),
+                    eventExternalId: Not(Any(calendarEventIds)),
+                    calendarChannelId: calendarChannel.id,
+                  },
+                ],
+                select: { id: true, calendarEventId: true },
+              });
+
+            if (associationsToDelete.length > 0) {
+              await calendarChannelEventAssociationRepository.delete({
+                id: Any(associationsToDelete.map(({ id }) => id)),
+              });
+            }
+
+            await this.calendarEventCleanerService.deleteOrphanedCalendarEvents(
               {
-                syncCursor: nextSyncCursor,
+                calendarEventIds: associationsToDelete.map(
+                  ({ calendarEventId }) => calendarEventId,
+                ),
+                workspaceId,
               },
             );
+          }
 
-            await this.calendarChannelSyncStatusService.markAsCalendarEventListFetchPending(
+          await this.calendarRecurringEventWakeUpService.scheduleImmediateWakeUpForRecurringEvents(
+            {
+              workspaceId,
+              calendarChannelId: calendarChannel.id,
+              recurringEventExternalIds: recurringEventExternalIdsBeyondHorizon,
+            },
+          );
+
+          const calendarEventIdsToImportCacheKey = `calendar-events-to-import:${workspaceId}:${calendarChannel.id}`;
+
+          if (calendarEventIds.length > 0) {
+            await this.cacheStorage.setAdd(
+              calendarEventIdsToImportCacheKey,
+              calendarEventIds,
+            );
+          }
+
+          const hasCalendarEventsToImport =
+            (await this.cacheStorage.getSetLength(
+              calendarEventIdsToImportCacheKey,
+            )) > 0;
+
+          if (hasCalendarEventsToImport) {
+            await this.calendarChannelSyncStatusService.markAsCalendarEventsImportPending(
+              [calendarChannel.id],
+              workspaceId,
+            );
+          } else {
+            await this.calendarChannelSyncStatusService.markAsCalendarEventSyncCompleted(
               [calendarChannel.id],
               workspaceId,
             );
@@ -90,30 +149,6 @@ export class CalendarFetchEventsService {
               syncCursor: nextSyncCursor,
             },
           );
-
-          if (hasFullEvents && calendarEvents) {
-            await this.calendarEventsImportService.processCalendarEventsImport(
-              calendarChannel,
-              connectedAccount,
-              workspaceId,
-              calendarEvents,
-            );
-          } else if (!hasFullEvents && calendarEventIds) {
-            await this.cacheStorage.setAdd(
-              `calendar-events-to-import:${workspaceId}:${calendarChannel.id}`,
-              calendarEventIds,
-            );
-
-            await this.calendarChannelSyncStatusService.markAsCalendarEventsImportPending(
-              [calendarChannel.id],
-              workspaceId,
-            );
-          } else {
-            throw new CalendarEventImportDriverException(
-              "Expected 'calendarEvents' or 'calendarEventIds' to be present",
-              CalendarEventImportDriverExceptionCode.UNKNOWN,
-            );
-          }
         } catch (error) {
           this.logger.error(
             `WorkspaceId: ${workspaceId}, CalendarChannelId: ${calendarChannel.id} - Calendar event fetch error: ${error.message}`,

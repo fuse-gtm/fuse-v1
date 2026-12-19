@@ -9,36 +9,45 @@ import { AppPath } from 'twenty-shared/types';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
 import {
   type AuthToken,
-  type AuthTokenPair,
   CheckUserExistsDocument,
   GetAuthTokensFromLoginTokenDocument,
   GetAuthTokensFromOtpDocument,
+  GetAuthTokensFromTwoFactorAuthenticationRecoveryCodeDocument,
   GetLoginTokenFromCredentialsDocument,
   GetWorkspaceCreationDefaultsDocument,
   SignInDocument,
+  SignOutDocument,
   SignUpInWorkspaceDocument,
   SignUpDocument,
   VerifyEmailAndGetLoginTokenDocument,
   VerifyEmailAndGetWorkspaceAgnosticTokenDocument,
 } from '~/generated-metadata/graphql';
 
+import { useMarkSessionActive } from '@/auth/hooks/useMarkSessionActive';
+import { currentUserState } from '@/auth/states/currentUserState';
+import { isCookieAuthActiveState } from '@/auth/states/isCookieAuthActiveState';
+import { isPendingServerSignOutState } from '@/auth/states/isPendingServerSignOutState';
+import { affiliatePartnerNameState } from '@/auth/states/affiliatePartnerNameState';
+import { currentUserWorkspaceState } from '@/auth/states/currentUserWorkspaceState';
+import { currentWorkspaceMemberState } from '@/auth/states/currentWorkspaceMemberState';
+import { currentWorkspaceState } from '@/auth/states/currentWorkspaceState';
 import { returnToPathState } from '@/auth/states/returnToPathState';
-import { tokenPairState } from '@/auth/states/tokenPairState';
-import { clearSessionLocalStorageKeys } from '@/auth/utils/clearSessionLocalStorageKeys';
+import { clearAllSessionLocalStorageKeys } from '@/auth/utils/clearAllSessionLocalStorageKeys';
 import { broadcastSignOutToOtherTabs } from '@/auth/utils/crossTabSignOut';
+import { clearSessionGeneration } from '@/auth/utils/clearSessionGeneration';
 import { isValidReturnToPath } from '@/auth/utils/isValidReturnToPath';
 import { isNonEmptyString } from '@sniptt/guards';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 
-import { isAppEffectRedirectEnabledState } from '@/app/states/isAppEffectRedirectEnabledState';
+import { isAppEffectRedirectEnabledState } from '@/auth/states/isAppEffectRedirectEnabledState';
 import { loginTokenState } from '@/auth/states/loginTokenState';
 import {
   SignInUpStep,
   signInUpStepState,
 } from '@/auth/states/signInUpStepState';
 import { workspacePublicDataState } from '@/auth/states/workspacePublicDataState';
-import { type BillingCheckoutSession } from '@/auth/types/billingCheckoutSession.type';
+import { type BillingCheckoutSession } from '@/auth/types/BillingCheckoutSession';
 import {
   countAvailableWorkspaces,
   getFirstAvailableWorkspaces,
@@ -49,18 +58,24 @@ import { useLastAuthenticatedWorkspaceDomain } from '@/domain-manager/hooks/useL
 import { useOrigin } from '@/domain-manager/hooks/useOrigin';
 import { useRedirect } from '@/domain-manager/hooks/useRedirect';
 import { useRedirectToWorkspaceDomain } from '@/domain-manager/hooks/useRedirectToWorkspaceDomain';
+import { isChooseWorkspaceActionRequested } from '@/auth/utils/isChooseWorkspaceActionRequested';
+import { isCreateNewWorkspaceActionRequested } from '@/auth/utils/isCreateNewWorkspaceActionRequested';
 import { useLoadCurrentUser } from '@/users/hooks/useLoadCurrentUser';
+import { closeWebPushNotificationsAndUnsubscribe } from '@/web-push/utils/closeWebPushNotificationsAndUnsubscribe';
+import { updateAppBadge } from '@/web-push/utils/updateAppBadge';
 import { i18n } from '@lingui/core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SOURCE_LOCALE } from 'twenty-shared/translations';
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { getWorkspaceUrl } from '~/utils/getWorkspaceUrl';
 import { isGraphqlErrorOfType } from '~/utils/is-graphql-error-of-type.util';
+import { logError } from '~/utils/logError';
 import { useStore } from 'jotai';
 
 export const useAuth = () => {
   const store = useStore();
-  const setTokenPair = useSetAtomState(tokenPairState);
+  const markSessionActive = useMarkSessionActive();
   const setLoginToken = useSetAtomState(loginTokenState);
   const setIsAppEffectRedirectEnabled = useSetAtomState(
     isAppEffectRedirectEnabledState,
@@ -96,6 +111,10 @@ export const useAuth = () => {
     VerifyEmailAndGetWorkspaceAgnosticTokenDocument,
   );
   const [getAuthTokensFromOtp] = useMutation(GetAuthTokensFromOtpDocument);
+  const [getAuthTokensFromTwoFactorAuthenticationRecoveryCode] = useMutation(
+    GetAuthTokensFromTwoFactorAuthenticationRecoveryCodeDocument,
+  );
+  const [signOutMutation] = useMutation(SignOutDocument);
 
   const workspacePublicData = useAtomStateValue(workspacePublicDataState);
 
@@ -109,20 +128,20 @@ export const useAuth = () => {
 
   const navigate = useNavigate();
 
-  const clearSession = useCallback(() => {
+  const clearSession = useCallback(async () => {
+    // The assign below is the only navigation: keep the redirect effect from racing it to the sign-in page.
+    store.set(isAppEffectRedirectEnabledState.atom, false);
     sessionStorage.clear();
-    clearSessionLocalStorageKeys();
-    store.set(tokenPairState.atom, null);
+    store.set(isCookieAuthActiveState.atom, false);
+    store.set(currentUserState.atom, null);
+    store.set(currentWorkspaceState.atom, null);
+    store.set(currentWorkspaceMemberState.atom, null);
+    store.set(currentUserWorkspaceState.atom, null);
+    clearSessionGeneration();
     setLastAuthenticateWorkspaceDomain(null);
+    await clearAllSessionLocalStorageKeys();
     window.location.assign(AppPath.SignInUp);
   }, [store, setLastAuthenticateWorkspaceDomain]);
-
-  const handleSetAuthTokens = useCallback(
-    (tokens: AuthTokenPair) => {
-      setTokenPair(tokens);
-    },
-    [setTokenPair],
-  );
 
   const navigateAfterMultiWorkspaceSignInUp = useCallback(
     async (
@@ -132,14 +151,10 @@ export const useAuth = () => {
       const availableWorkspacesCount =
         countAvailableWorkspaces(availableWorkspaces);
 
-      // The in-app "Create Workspace" entry point redirects here with this
-      // signal so an existing user with workspaces lands on the creation form
-      // instead of the workspace selection step.
-      const wantsToCreateNewWorkspace =
-        new URLSearchParams(window.location.search).get('action') ===
-        'create-new-workspace';
-
-      if (availableWorkspacesCount === 0 || wantsToCreateNewWorkspace) {
+      if (
+        availableWorkspacesCount === 0 ||
+        isCreateNewWorkspaceActionRequested()
+      ) {
         await apolloClient.query({
           query: GetWorkspaceCreationDefaultsDocument,
         });
@@ -147,20 +162,25 @@ export const useAuth = () => {
         return;
       }
 
-      if (availableWorkspacesCount === 1) {
+      if (
+        availableWorkspacesCount === 1 &&
+        !isChooseWorkspaceActionRequested()
+      ) {
         const targetWorkspace =
           getFirstAvailableWorkspaces(availableWorkspaces);
 
-        return await redirectToWorkspaceDomain(
-          getWorkspaceUrl(targetWorkspace.workspaceUrls),
-          targetWorkspace.loginToken ? AppPath.Verify : AppPath.SignInUp,
-          {
+        return await redirectToWorkspaceDomain({
+          baseUrl: getWorkspaceUrl(targetWorkspace.workspaceUrls),
+          pathname: targetWorkspace.loginToken
+            ? AppPath.Verify
+            : AppPath.SignInUp,
+          searchParams: {
             ...(targetWorkspace.loginToken && {
               loginToken: targetWorkspace.loginToken,
             }),
             email,
           },
-        );
+        });
       }
 
       setSignInUpStep(SignInUpStep.WorkspaceSelection);
@@ -184,7 +204,7 @@ export const useAuth = () => {
         }
 
         if (!getLoginTokenResult.data?.getLoginTokenFromCredentials) {
-          throw new Error('No login token');
+          throw new Error(doNotTranslate('No login token'));
         }
 
         return getLoginTokenResult.data.getLoginTokenFromCredentials;
@@ -220,7 +240,7 @@ export const useAuth = () => {
       }
 
       if (!loginTokenResult.data?.verifyEmailAndGetLoginToken) {
-        throw new Error('No login token');
+        throw new Error(doNotTranslate('No login token'));
       }
 
       return loginTokenResult.data.verifyEmailAndGetLoginToken;
@@ -247,10 +267,12 @@ export const useAuth = () => {
       }
 
       if (!data?.verifyEmailAndGetWorkspaceAgnosticToken) {
-        throw new Error('No workspace agnostic token in result');
+        throw new Error(
+          doNotTranslate('No workspace agnostic token in result'),
+        );
       }
 
-      handleSetAuthTokens(data.verifyEmailAndGetWorkspaceAgnosticToken.tokens);
+      markSessionActive();
 
       const { user } = await loadCurrentUser();
 
@@ -261,7 +283,7 @@ export const useAuth = () => {
     },
     [
       verifyEmailAndGetWorkspaceAgnosticToken,
-      handleSetAuthTokens,
+      markSessionActive,
       loadCurrentUser,
       navigateAfterMultiWorkspaceSignInUp,
     ],
@@ -274,17 +296,16 @@ export const useAuth = () => {
     [setLoginToken],
   );
 
-  const handleLoadWorkspaceAfterAuthentication = useCallback(
-    async (authTokens: AuthTokenPair) => {
-      handleSetAuthTokens(authTokens);
-      setIsAppEffectRedirectEnabled(false);
+  const handleLoadWorkspaceAfterAuthentication = useCallback(async () => {
+    markSessionActive();
+    setIsAppEffectRedirectEnabled(false);
 
+    try {
       await loadCurrentUser();
-
+    } finally {
       setIsAppEffectRedirectEnabled(true);
-    },
-    [loadCurrentUser, handleSetAuthTokens, setIsAppEffectRedirectEnabled],
-  );
+    }
+  }, [loadCurrentUser, markSessionActive, setIsAppEffectRedirectEnabled]);
 
   const handleGetAuthTokensFromLoginToken = useCallback(
     async (loginToken: string) => {
@@ -301,12 +322,12 @@ export const useAuth = () => {
         }
 
         if (!getAuthTokensResult.data?.getAuthTokensFromLoginToken) {
-          throw new Error('No getAuthTokensFromLoginToken result');
+          throw new Error(
+            doNotTranslate('No getAuthTokensFromLoginToken result'),
+          );
         }
 
-        await handleLoadWorkspaceAfterAuthentication(
-          getAuthTokensResult.data.getAuthTokensFromLoginToken.tokens,
-        );
+        await handleLoadWorkspaceAfterAuthentication();
       } catch (error) {
         if (
           isGraphqlErrorOfType(
@@ -348,8 +369,8 @@ export const useAuth = () => {
     async (email: string, password: string, captchaToken?: string) => {
       await signIn({
         variables: { email, password, captchaToken },
-        onCompleted: async (data) => {
-          handleSetAuthTokens(data.signIn.tokens);
+        onCompleted: async () => {
+          markSessionActive();
           const { user } = await loadCurrentUser();
 
           await navigateAfterMultiWorkspaceSignInUp(
@@ -368,7 +389,7 @@ export const useAuth = () => {
       });
     },
     [
-      handleSetAuthTokens,
+      markSessionActive,
       signIn,
       loadCurrentUser,
       setSearchParams,
@@ -385,6 +406,8 @@ export const useAuth = () => {
           password,
           captchaToken,
           locale: i18n.locale ?? SOURCE_LOCALE,
+          affiliatePartnerName: store.get(affiliatePartnerNameState.atom)
+            ?.partner,
         },
       });
 
@@ -399,10 +422,10 @@ export const useAuth = () => {
       }
 
       if (!signUpResult.data?.signUp) {
-        throw new Error('No signUp result');
+        throw new Error(doNotTranslate('No signUp result'));
       }
 
-      handleSetAuthTokens(signUpResult.data.signUp.tokens);
+      markSessionActive();
 
       const { user } = await loadCurrentUser();
 
@@ -414,8 +437,9 @@ export const useAuth = () => {
     [
       isEmailVerificationRequired,
       setSearchParams,
-      handleSetAuthTokens,
+      markSessionActive,
       signUp,
+      store,
       loadCurrentUser,
       setSignInUpStep,
       navigateAfterMultiWorkspaceSignInUp,
@@ -434,10 +458,21 @@ export const useAuth = () => {
     [handleGetLoginTokenFromCredentials, handleGetAuthTokensFromLoginToken],
   );
 
-  const handleSignOut = useCallback(() => {
+  const handleSignOut = useCallback(async () => {
+    // Before clearSession, whose navigation kills in-flight requests.
+    store.set(isPendingServerSignOutState.atom, true);
+
+    try {
+      await signOutMutation();
+      store.set(isPendingServerSignOutState.atom, false);
+    } catch {}
+
+    await closeWebPushNotificationsAndUnsubscribe().catch(logError);
+    await updateAppBadge(0).catch(logError);
+
     broadcastSignOutToOtherTabs();
-    clearSession();
-  }, [clearSession]);
+    await clearSession();
+  }, [clearSession, signOutMutation, store]);
 
   const handleCredentialsSignUpInWorkspace = useCallback(
     async ({
@@ -475,35 +510,27 @@ export const useAuth = () => {
       }
 
       if (!signUpInWorkspaceResult.data?.signUpInWorkspace) {
-        throw new Error('No login token');
+        throw new Error(doNotTranslate('No login token'));
       }
 
-      if (isEmailVerificationRequired) {
+      const { loginToken, workspace, isEmailVerified } =
+        signUpInWorkspaceResult.data.signUpInWorkspace;
+
+      if (isEmailVerificationRequired && !isEmailVerified) {
         setSearchParams({ email });
         setSignInUpStep(SignInUpStep.EmailVerification);
         return null;
       }
 
       if (isMultiWorkspaceEnabled) {
-        return await redirectToWorkspaceDomain(
-          getWorkspaceUrl(
-            signUpInWorkspaceResult.data.signUpInWorkspace.workspace
-              .workspaceUrls,
-          ),
-          isEmailVerificationRequired ? AppPath.SignInUp : AppPath.Verify,
-          {
-            ...(!isEmailVerificationRequired && {
-              loginToken:
-                signUpInWorkspaceResult.data.signUpInWorkspace.loginToken.token,
-            }),
-            email,
-          },
-        );
+        return await redirectToWorkspaceDomain({
+          baseUrl: getWorkspaceUrl(workspace.workspaceUrls),
+          pathname: AppPath.Verify,
+          searchParams: { loginToken: loginToken.token, email },
+        });
       }
 
-      await handleGetAuthTokensFromLoginToken(
-        signUpInWorkspaceResult.data?.signUpInWorkspace.loginToken.token,
-      );
+      await handleGetAuthTokensFromLoginToken(loginToken.token);
     },
     [
       signUpInWorkspace,
@@ -603,15 +630,62 @@ export const useAuth = () => {
       }
 
       if (!getAuthTokensFromOtpResult.data?.getAuthTokensFromOTP) {
-        throw new Error('No getAuthTokensFromOTP result');
+        throw new Error(doNotTranslate('No getAuthTokensFromOTP result'));
       }
 
-      await handleLoadWorkspaceAfterAuthentication(
-        getAuthTokensFromOtpResult.data.getAuthTokensFromOTP.tokens,
-      );
+      await handleLoadWorkspaceAfterAuthentication();
     },
     [getAuthTokensFromOtp, origin, handleLoadWorkspaceAfterAuthentication],
   );
+
+  const handleGetAuthTokensFromTwoFactorAuthenticationRecoveryCode =
+    useCallback(
+      async (
+        recoveryCode: string,
+        loginToken: string,
+        captchaToken?: string,
+      ) => {
+        const result =
+          await getAuthTokensFromTwoFactorAuthenticationRecoveryCode({
+            variables: {
+              captchaToken,
+              origin,
+              recoveryCode,
+              loginToken,
+            },
+          });
+
+        if (isDefined(result.error)) {
+          throw result.error;
+        }
+
+        const redemption =
+          result.data?.getAuthTokensFromTwoFactorAuthenticationRecoveryCode;
+
+        if (!isDefined(redemption)) {
+          throw new Error(
+            doNotTranslate(
+              'No getAuthTokensFromTwoFactorAuthenticationRecoveryCode result',
+            ),
+          );
+        }
+
+        if (!isDefined(redemption.provisioningUri)) {
+          await handleLoadWorkspaceAfterAuthentication();
+        }
+
+        return {
+          provisioningUri: redemption.provisioningUri ?? null,
+          isTwoFactorAuthenticationReset:
+            redemption.isTwoFactorAuthenticationReset,
+        };
+      },
+      [
+        getAuthTokensFromTwoFactorAuthenticationRecoveryCode,
+        origin,
+        handleLoadWorkspaceAfterAuthentication,
+      ],
+    );
 
   return {
     getLoginTokenFromCredentials: handleGetLoginTokenFromCredentials,
@@ -628,8 +702,9 @@ export const useAuth = () => {
     signInWithCredentials: handleCredentialsSignIn,
     signInWithGoogle: handleGoogleLogin,
     signInWithMicrosoft: handleMicrosoftLogin,
-    setAuthTokens: handleSetAuthTokens,
     getAuthTokensFromOTP: handleGetAuthTokensFromOTP,
+    getAuthTokensFromTwoFactorAuthenticationRecoveryCode:
+      handleGetAuthTokensFromTwoFactorAuthenticationRecoveryCode,
     navigateAfterMultiWorkspaceSignInUp,
   };
 };

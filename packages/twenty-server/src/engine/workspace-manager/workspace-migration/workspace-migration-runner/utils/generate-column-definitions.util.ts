@@ -3,6 +3,7 @@ import {
   FieldMetadataType,
   RelationType,
 } from 'twenty-shared/types';
+import { isMorphRelationHead } from 'twenty-shared/utils';
 
 import { type ColumnType } from 'typeorm';
 
@@ -12,7 +13,7 @@ import {
   computeColumnName,
   computeCompositeColumnName,
 } from 'src/engine/metadata-modules/field-metadata/utils/compute-column-name.util';
-import { getCompositeTypeOrThrow } from 'src/engine/metadata-modules/field-metadata/utils/get-composite-type-or-throw.util';
+import { getCompositePropertiesWithColumns } from 'src/engine/metadata-modules/field-metadata/utils/get-composite-properties-with-columns.util';
 import { type FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
 import { isCompositeFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/utils/is-composite-flat-field-metadata.util';
 import { isFlatFieldMetadataOfType } from 'src/engine/metadata-modules/flat-field-metadata/utils/is-flat-field-metadata-of-type.util';
@@ -79,7 +80,7 @@ export const generateCompositeColumnDefinition = ({
   const isArrayFlag =
     compositeProperty.type === FieldMetadataType.ARRAY ||
     compositeProperty.type === FieldMetadataType.MULTI_SELECT ||
-    Boolean(compositeProperty.isArray);
+    (compositeProperty.isArray ?? false);
 
   const definition: WorkspaceSchemaColumnDefinition = {
     name: columnName,
@@ -87,8 +88,8 @@ export const generateCompositeColumnDefinition = ({
       columnType === 'enum'
         ? `"${schemaName}"."${computePostgresEnumName({ tableName, columnName })}"`
         : columnType,
-    isNullable:
-      parentFlatFieldMetadata.isNullable || !compositeProperty.isRequired,
+    // Required sub-fields are defaulted on read; rows are written without them.
+    isNullable: true,
     default: serializedDefaultValue,
     isArray: isArrayFlag,
     isPrimary: false,
@@ -99,6 +100,7 @@ export const generateCompositeColumnDefinition = ({
 
 const generateTsVectorColumnDefinition = (
   flatFieldMetadata: FlatFieldMetadata<FieldMetadataType.TS_VECTOR>,
+  searchVectorAsExpression?: string,
 ): WorkspaceSchemaColumnDefinition => {
   const columnName = computeColumnName(flatFieldMetadata.name);
 
@@ -108,8 +110,8 @@ const generateTsVectorColumnDefinition = (
     isNullable: true,
     isArray: false,
     default: null,
-    asExpression: flatFieldMetadata.settings?.asExpression ?? undefined,
-    generatedType: flatFieldMetadata.settings?.generatedType ?? undefined,
+    asExpression: searchVectorAsExpression ?? undefined,
+    generatedType: 'STORED',
     isPrimary: false,
   };
 };
@@ -177,33 +179,43 @@ export const generateColumnDefinitions = ({
   flatFieldMetadata,
   flatObjectMetadata,
   workspaceId,
+  searchVectorAsExpression,
 }: {
   flatFieldMetadata: FlatFieldMetadata;
   flatObjectMetadata: FlatObjectMetadata;
   workspaceId: string;
+  searchVectorAsExpression?: string;
 }): WorkspaceSchemaColumnDefinition[] => {
+  if (isMorphRelationHead(flatFieldMetadata)) {
+    return [];
+  }
+
   const { tableName, schemaName } = getWorkspaceSchemaContextForMigration({
     workspaceId,
     objectMetadata: flatObjectMetadata,
   });
 
   if (isCompositeFlatFieldMetadata(flatFieldMetadata)) {
-    const compositeType = getCompositeTypeOrThrow(flatFieldMetadata.type);
-
-    return compositeType.properties.map((property) =>
-      generateCompositeColumnDefinition({
-        compositeProperty: property,
-        parentFlatFieldMetadata: flatFieldMetadata,
-        flatObjectMetadata,
-        workspaceId,
-      }),
+    return getCompositePropertiesWithColumns(flatFieldMetadata.type).map(
+      (property) =>
+        generateCompositeColumnDefinition({
+          compositeProperty: property,
+          parentFlatFieldMetadata: flatFieldMetadata,
+          flatObjectMetadata,
+          workspaceId,
+        }),
     );
   }
 
   if (
     isFlatFieldMetadataOfType(flatFieldMetadata, FieldMetadataType.TS_VECTOR)
   ) {
-    return [generateTsVectorColumnDefinition(flatFieldMetadata)];
+    return [
+      generateTsVectorColumnDefinition(
+        flatFieldMetadata,
+        searchVectorAsExpression,
+      ),
+    ];
   }
 
   if (isMorphOrRelationFlatFieldMetadata(flatFieldMetadata)) {

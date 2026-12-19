@@ -8,6 +8,7 @@ import { type RecordGqlOperationSignature } from 'twenty-shared/types';
 import { useGenerateCombinedFindManyRecordsQuery } from '@/object-record/multiple-objects/hooks/useGenerateCombinedFindManyRecordsQuery';
 import { type CombinedFindManyRecordsQueryResult } from '@/object-record/multiple-objects/types/CombinedFindManyRecordsQueryResult';
 import { generateCombinedFindManyRecordsQueryVariables } from '@/object-record/multiple-objects/utils/generateCombinedFindManyRecordsQueryVariables';
+import { isDefined } from 'twenty-shared/utils';
 
 export const useCombinedFindManyRecords = ({
   operationSignatures,
@@ -33,19 +34,25 @@ export const useCombinedFindManyRecords = ({
   const { data, loading } = useQuery<CombinedFindManyRecordsQueryResult>(
     findManyQuery ?? EMPTY_QUERY,
     {
-      skip,
+      skip: skip || !isDefined(findManyQuery),
       variables: queryVariables,
       client: apolloCoreClient,
     },
   );
 
-  const resultWithoutConnection = Object.fromEntries(
-    Object.entries(data ?? {}).map(([namePlural, objectRecordConnection]) => [
-      namePlural,
-      getRecordsFromRecordConnection({
-        recordConnection: objectRecordConnection,
-      }),
-    ]),
+  const resultWithoutConnection = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(data ?? {}).map(
+          ([namePlural, objectRecordConnection]) => [
+            namePlural,
+            getRecordsFromRecordConnection({
+              recordConnection: objectRecordConnection,
+            }),
+          ],
+        ),
+      ),
+    [data],
   );
 
   return {

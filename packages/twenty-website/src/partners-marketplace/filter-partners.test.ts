@@ -1,6 +1,5 @@
 import { EMPTY_FILTER_CRITERIA, type FilterCriteria } from './filter-criteria';
 import { filterPartners } from './filter-partners';
-import { hasAnyFilter } from './has-any-filter';
 import { type MarketplacePartner } from './marketplace-partner';
 
 const partner = (
@@ -8,19 +7,27 @@ const partner = (
 ): MarketplacePartner => ({
   slug: 'p',
   name: 'P',
-  introduction: '',
+  description: '',
   calendarLink: '',
   partnerScope: [],
   region: [],
   languagesSpoken: [],
   hourlyRateUsd: null,
   projectBudgetMinUsd: null,
-  projectBudgetTypicalUsd: null,
-  linkedinUrl: '',
+  links: {
+    website: null,
+    linkedin: null,
+    x: null,
+    github: null,
+  },
   profilePictureUrl: '',
   city: '',
   country: '',
   skills: [],
+  superPartner: false,
+  services: [],
+  portfolio: [],
+  clients: [],
   ...overrides,
 });
 
@@ -66,20 +73,5 @@ describe('filterPartners', () => {
       regions: new Set(['EUROPE', 'US']),
     };
     expect(filterPartners(partners, criteria)).toEqual(partners);
-  });
-});
-
-describe('hasAnyFilter', () => {
-  it('is false for empty criteria', () => {
-    expect(hasAnyFilter(EMPTY_FILTER_CRITERIA)).toBe(false);
-  });
-
-  it('is true once a facet has a selection', () => {
-    expect(
-      hasAnyFilter({
-        ...EMPTY_FILTER_CRITERIA,
-        categories: new Set(['HOSTING']),
-      }),
-    ).toBe(true);
   });
 });

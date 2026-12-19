@@ -1,5 +1,5 @@
 import { t } from '@lingui/core/macro';
-import { type FileFolder } from 'twenty-shared/types';
+import { type FileFolder, type ServerFileFolder } from 'twenty-shared/types';
 
 import { type ResourcePathValidationResult } from 'src/engine/core-modules/file-storage/types/resource-path-validation-result.type';
 import { validateFileExtension } from 'src/engine/core-modules/file-storage/utils/validate-file-extension.util';
@@ -9,9 +9,11 @@ import { validateSafeRelativePath } from 'src/engine/core-modules/file-storage/u
 export const validateFilePath = ({
   resourcePath,
   fileFolder,
+  allowedExtensions,
 }: {
   resourcePath: string;
-  fileFolder: FileFolder;
+  fileFolder: FileFolder | ServerFileFolder;
+  allowedExtensions?: Readonly<Record<string, true>>;
 }): ResourcePathValidationResult => {
   const safePathResult = validateSafeRelativePath({ resourcePath });
 
@@ -35,5 +37,5 @@ export const validateFilePath = ({
     };
   }
 
-  return validateFileExtension({ resourcePath, fileFolder });
+  return validateFileExtension({ resourcePath, fileFolder, allowedExtensions });
 };

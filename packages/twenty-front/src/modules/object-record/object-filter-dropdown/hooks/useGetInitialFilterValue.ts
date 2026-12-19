@@ -1,11 +1,20 @@
 import { Temporal } from 'temporal-polyfill';
 
 import { useGetDateFilterDisplayValue } from '@/object-record/object-filter-dropdown/hooks/useGetDateFilterDisplayValue';
+import { useGetDateRangeFilterDisplayValue } from '@/object-record/object-filter-dropdown/hooks/useGetDateRangeFilterDisplayValue';
 import { useGetDateTimeFilterDisplayValue } from '@/object-record/object-filter-dropdown/hooks/useGetDateTimeFilterDisplayValue';
+import { getDateRangeFilterValueFromDateFilterValue } from '@/object-record/object-filter-dropdown/utils/getDateRangeFilterValueFromDateFilterValue';
+import { getRelativeDateDisplayValue } from '@/object-record/object-filter-dropdown/utils/getRelativeDateDisplayValue';
+import { useGetRelativeDateFilterWithUserTimezone } from '@/object-record/record-filter/hooks/useGetRelativeDateFilterWithUserTimezone';
 import { type RecordFilter } from '@/object-record/record-filter/types/RecordFilter';
-import { RecordFilterOperand } from '@/object-record/record-filter/types/RecordFilterOperand';
 import { useUserTimezone } from '@/ui/input/components/internal/date/hooks/useUserTimezone';
-import { type FilterableAndTSVectorFieldType } from 'twenty-shared/types';
+import { stringifyRelativeDateFilter } from '@/views/view-filter-value/utils/stringifyRelativeDateFilter';
+import { DEFAULT_RELATIVE_DATE_FILTER_VALUE } from 'twenty-shared/constants';
+import {
+  RecordFilterOperand,
+  type FilterableAndTSVectorFieldType,
+} from 'twenty-shared/types';
+import { stringifyDateRangeFilterValue } from 'twenty-shared/utils';
 
 const activeDatePickerOperands = [
   RecordFilterOperand.IS_BEFORE,
@@ -17,12 +26,38 @@ export const useGetInitialFilterValue = () => {
   const { userTimezone } = useUserTimezone();
   const { getDateFilterDisplayValue } = useGetDateFilterDisplayValue();
   const { getDateTimeFilterDisplayValue } = useGetDateTimeFilterDisplayValue();
+  const { getDateRangeFilterDisplayValue } =
+    useGetDateRangeFilterDisplayValue();
+  const { getRelativeDateFilterWithUserTimezone } =
+    useGetRelativeDateFilterWithUserTimezone();
 
   const getInitialFilterValue = (
     newType: FilterableAndTSVectorFieldType,
     newOperand: RecordFilterOperand,
     alreadyExistingZonedDateTime?: Temporal.ZonedDateTime,
   ): Pick<RecordFilter, 'value' | 'displayValue'> | Record<string, never> => {
+    if (newOperand === RecordFilterOperand.IS_RELATIVE) {
+      const newRelativeDateFilter = getRelativeDateFilterWithUserTimezone(
+        DEFAULT_RELATIVE_DATE_FILTER_VALUE,
+      );
+
+      return {
+        value: stringifyRelativeDateFilter(newRelativeDateFilter),
+        displayValue: getRelativeDateDisplayValue(newRelativeDateFilter),
+      };
+    }
+
+    if (newOperand === RecordFilterOperand.IS_BETWEEN) {
+      const value = stringifyDateRangeFilterValue(
+        getDateRangeFilterValueFromDateFilterValue({
+          value: alreadyExistingZonedDateTime?.toPlainDate().toString(),
+          timeZone: userTimezone,
+        }),
+      );
+
+      return { value, displayValue: getDateRangeFilterDisplayValue(value) };
+    }
+
     switch (newType) {
       case 'DATE': {
         if (activeDatePickerOperands.includes(newOperand)) {
@@ -58,10 +93,6 @@ export const useGetInitialFilterValue = () => {
           const { displayValue } = getDateTimeFilterDisplayValue(referenceDate);
 
           return { value, displayValue };
-        }
-
-        if (newOperand === RecordFilterOperand.IS_RELATIVE) {
-          return { value: '', displayValue: '' };
         }
 
         break;

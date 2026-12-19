@@ -1,12 +1,9 @@
-export type SdkClientUrls = {
-  core: string;
-  metadata: string;
-};
+import { type FrontComponentRenderContext } from '@/types/FrontComponentRenderContext';
+import { type MediaRecorderCapabilities } from '@/types/MediaSession';
+import { type ViewportGeometrySnapshot } from '@/types/ViewportGeometrySnapshot';
 
-export type HostToWorkerRenderContext = {
-  componentUrl: string;
-  applicationAccessToken?: string;
-  apiUrl?: string;
-  sdkClientUrls?: SdkClientUrls;
-  applicationVariables?: Record<string, string>;
+export type HostToWorkerRenderContext = FrontComponentRenderContext & {
+  initialViewportGeometry?: ViewportGeometrySnapshot;
+  // isTypeSupported is synchronous, so the worker polyfill answers from this snapshot.
+  mediaRecorderCapabilities?: MediaRecorderCapabilities;
 };

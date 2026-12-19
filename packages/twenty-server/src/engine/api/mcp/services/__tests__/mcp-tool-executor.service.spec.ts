@@ -1,213 +1,92 @@
-import { JSON_RPC_ERROR_CODE } from 'src/engine/api/mcp/constants/json-rpc-error-code.const';
-import { MCP_CLOSED_WORLD_READ_ONLY_TOOL_ANNOTATIONS } from 'src/engine/api/mcp/constants/mcp-closed-world-read-only-tool-annotations.const';
-import {
-  MCP_PROGRESS_NOTIFICATION_METHOD,
-  TOOL_CALL_PROGRESS_TOKEN_PREFIX,
-} from 'src/engine/api/mcp/constants/mcp-progress-notification.const';
+import { Test } from '@nestjs/testing';
+
+import { type McpUiToolMeta } from '@modelcontextprotocol/ext-apps';
+import { jsonSchema, tool } from 'ai';
+import { MCP_APP_VIEW_ONLY_RESULT_META_KEY } from 'twenty-shared/application';
+
 import { McpToolExecutorService } from 'src/engine/api/mcp/services/mcp-tool-executor.service';
+import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { MetricsService } from 'src/engine/core-modules/metrics/metrics.service';
 
-describe('McpToolExecutorService', () => {
-  let service: McpToolExecutorService;
+const callTool = async ({
+  result,
+  uiMeta,
+}: {
+  result: unknown;
+  uiMeta?: McpUiToolMeta;
+}) => {
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      McpToolExecutorService,
+      {
+        provide: MetricsService,
+        useValue: { incrementCounterBy: jest.fn(), recordHistogram: jest.fn() },
+      },
+      { provide: FileService, useValue: {} },
+    ],
+  }).compile();
 
-  beforeEach(() => {
-    const metricsService = {
-      incrementCounterBy: jest.fn().mockResolvedValue(undefined),
-      recordHistogram: jest.fn(),
-    } as unknown as MetricsService;
+  return moduleRef.get(McpToolExecutorService).handleToolCall({
+    toolSet: {
+      open_session: {
+        ...tool({
+          inputSchema: jsonSchema({ type: 'object' }),
+          execute: async () => result,
+        }),
+        annotations: {
+          readOnlyHint: true,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
+      },
+    },
+    toolName: 'open_session',
+    toolArguments: {},
+    workspaceId: 'workspace-id',
+    uiMeta,
+  });
+};
 
-    service = new McpToolExecutorService(metricsService);
+describe('McpToolExecutorService.handleToolCall', () => {
+  it('should give the model the result as text only when the tool has no view', async () => {
+    const callResult = await callTool({ result: { rows: 3 } });
+
+    expect(callResult.content).toEqual([{ type: 'text', text: '{"rows":3}' }]);
+    expect(callResult.structuredContent).toBeUndefined();
   });
 
-  describe('handleToolsListing', () => {
-    it('should return only tools array in result', () => {
-      const toolSet = {
-        test_tool: {
-          description: 'A test tool',
-          inputSchema: {
-            jsonSchema: {
-              type: 'object',
-              properties: { query: { type: 'string' } },
-              required: ['query'],
-            },
-          },
-          annotations: MCP_CLOSED_WORLD_READ_ONLY_TOOL_ANNOTATIONS,
-        },
-      } as any;
-
-      const result = service.handleToolsListing('123', toolSet);
-
-      expect(result).toEqual({
-        id: '123',
-        jsonrpc: '2.0',
-        result: {
-          tools: [
-            {
-              name: 'test_tool',
-              description: 'A test tool',
-              inputSchema: {
-                type: 'object',
-                properties: { query: { type: 'string' } },
-                required: ['query'],
-              },
-              annotations: MCP_CLOSED_WORLD_READ_ONLY_TOOL_ANNOTATIONS,
-            },
-          ],
-        },
-      });
+  it('should give the result to both the model and the view of a tool with a view', async () => {
+    const callResult = await callTool({
+      result: { rows: 3 },
+      uiMeta: { resourceUri: 'ui://front-components/1' },
     });
 
-    it('should keep inputSchema unchanged when it is already a plain schema', () => {
-      const toolSet = {
-        plain_tool: {
-          description: 'A plain schema tool',
-          inputSchema: {
-            type: 'object',
-            properties: { name: { type: 'string' } },
-          },
-        },
-      } as any;
+    expect(callResult.content).toEqual([{ type: 'text', text: '{"rows":3}' }]);
+    expect(callResult.structuredContent).toEqual({ rows: 3 });
+  });
 
-      const result = service.handleToolsListing('456', toolSet);
+  it('should keep an app-only tool result out of the text and structured content', async () => {
+    const callResult = await callTool({
+      result: { token: 'secret-token' },
+      uiMeta: { visibility: ['app'] },
+    });
 
-      expect(result).toEqual({
-        id: '456',
-        jsonrpc: '2.0',
-        result: {
-          tools: [
-            {
-              name: 'plain_tool',
-              description: 'A plain schema tool',
-              inputSchema: {
-                type: 'object',
-                properties: { name: { type: 'string' } },
-              },
-            },
-          ],
-        },
-      });
+    expect(JSON.stringify(callResult.content)).not.toContain('secret-token');
+    expect(callResult.structuredContent).toBeUndefined();
+    expect(callResult._meta).toEqual({
+      [MCP_APP_VIEW_ONLY_RESULT_META_KEY]: { token: 'secret-token' },
     });
   });
 
-  describe('handleToolCall', () => {
-    it('should return JSON-RPC error with INVALID_PARAMS for unknown tools', async () => {
-      const toolSet = {} as any;
-
-      const result = await service.handleToolCall('123', toolSet, {
-        name: 'nonexistent_tool',
-        arguments: {},
-      });
-
-      expect(result).toEqual({
-        id: '123',
-        jsonrpc: '2.0',
-        error: {
-          code: JSON_RPC_ERROR_CODE.INVALID_PARAMS,
-          message: 'Unknown tool: nonexistent_tool',
-        },
-      });
+  it('should still describe a failure in the text content', async () => {
+    const callResult = await callTool({
+      result: { success: false, error: 'Front component not found' },
+      uiMeta: { visibility: ['app'] },
     });
 
-    it('should return result with isError: false on success', async () => {
-      const toolSet = {
-        my_tool: {
-          execute: jest.fn().mockResolvedValue({ data: 'ok' }),
-          description: 'My tool',
-          inputSchema: { type: 'object' },
-        },
-      } as any;
-
-      const result = await service.handleToolCall('123', toolSet, {
-        name: 'my_tool',
-        arguments: {},
-      });
-
-      expect(result).toEqual({
-        id: '123',
-        jsonrpc: '2.0',
-        result: {
-          content: [{ type: 'text', text: '{"data":"ok"}' }],
-          isError: false,
-        },
-      });
-    });
-
-    it('should return result with isError: true when tool execution throws', async () => {
-      const toolSet = {
-        failing_tool: {
-          execute: jest.fn().mockRejectedValue(new Error('API rate limited')),
-          description: 'A tool that fails',
-          inputSchema: { type: 'object' },
-        },
-      } as any;
-
-      const result = await service.handleToolCall('123', toolSet, {
-        name: 'failing_tool',
-        arguments: {},
-      });
-
-      expect(result).toEqual({
-        id: '123',
-        jsonrpc: '2.0',
-        result: {
-          content: [{ type: 'text', text: 'API rate limited' }],
-          isError: true,
-        },
-      });
-    });
-
-    it('should emit progress notification via sseWriter before execution', async () => {
-      const sseWriter = jest.fn();
-      const toolSet = {
-        my_tool: {
-          execute: jest.fn().mockResolvedValue({ data: 'ok' }),
-          description: 'My tool',
-          inputSchema: { type: 'object' },
-        },
-      } as any;
-
-      await service.handleToolCall(
-        'sse-1',
-        toolSet,
-        { name: 'my_tool', arguments: {} },
-        sseWriter,
-      );
-
-      expect(sseWriter).toHaveBeenCalledTimes(1);
-      expect(sseWriter).toHaveBeenCalledWith({
-        jsonrpc: '2.0',
-        method: MCP_PROGRESS_NOTIFICATION_METHOD,
-        params: {
-          progressToken: `${TOOL_CALL_PROGRESS_TOKEN_PREFIX}sse-1`,
-          progress: 0,
-          total: 1,
-        },
-      });
-    });
-
-    it('should not emit progress notification when sseWriter is undefined', async () => {
-      const toolSet = {
-        my_tool: {
-          execute: jest.fn().mockResolvedValue({ data: 'ok' }),
-          description: 'My tool',
-          inputSchema: { type: 'object' },
-        },
-      } as any;
-
-      const result = await service.handleToolCall('no-sse', toolSet, {
-        name: 'my_tool',
-        arguments: {},
-      });
-
-      // Should still return normal result without errors
-      expect(result).toEqual({
-        id: 'no-sse',
-        jsonrpc: '2.0',
-        result: {
-          content: [{ type: 'text', text: '{"data":"ok"}' }],
-          isError: false,
-        },
-      });
-    });
+    expect(callResult.isError).toBe(true);
+    expect(JSON.stringify(callResult.content)).toContain(
+      'Front component not found',
+    );
   });
 });

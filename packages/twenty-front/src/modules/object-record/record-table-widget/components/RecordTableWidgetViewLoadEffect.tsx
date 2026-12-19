@@ -1,4 +1,5 @@
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
 import { useLoadRecordIndexStates } from '@/object-record/record-index/hooks/useLoadRecordIndexStates';
 import { lastLoadedRecordTableWidgetViewIdComponentState } from '@/object-record/record-table-widget/states/lastLoadedRecordTableWidgetViewIdComponentState';
 import { computeRecordTableWidgetViewLoadContentSignature } from '@/object-record/record-table-widget/utils/computeRecordTableWidgetViewLoadContentSignature';
@@ -7,8 +8,7 @@ import { recordTableWidgetViewDraftByWidgetIdComponentFamilySelector } from '@/p
 import { constructViewFromRecordTableWidgetViewSnapshot } from '@/page-layout/widgets/record-table/utils/constructViewFromRecordTableWidgetViewSnapshot';
 import { useAtomComponentFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilySelectorValue';
 import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
-import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
-import { viewFromViewIdFamilySelector } from '@/views/states/selectors/viewFromViewIdFamilySelector';
+import { useViewById } from '@/views/hooks/useViewById';
 import { useEffect } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 
@@ -24,6 +24,8 @@ export const RecordTableWidgetViewLoadEffect = ({
   objectMetadataItem,
 }: RecordTableWidgetViewLoadEffectProps) => {
   const { loadRecordIndexStates } = useLoadRecordIndexStates();
+
+  const { recordIndexId } = useRecordIndexContextOrThrow();
 
   const [
     lastLoadedRecordTableWidgetViewId,
@@ -42,10 +44,7 @@ export const RecordTableWidgetViewLoadEffect = ({
       ? constructViewFromRecordTableWidgetViewSnapshot(draftSnapshot)
       : undefined;
 
-  const viewFromSelector = useAtomFamilySelectorValue(
-    viewFromViewIdFamilySelector,
-    { viewId },
-  );
+  const { view: viewFromSelector } = useViewById(viewId);
 
   const currentView = viewFromDraft ?? viewFromSelector;
 
@@ -76,7 +75,7 @@ export const RecordTableWidgetViewLoadEffect = ({
     }
 
     loadRecordIndexStates(currentView, objectMetadataItem, {
-      skipGlobalIndexStates: true,
+      recordIndexId,
     });
 
     setLastLoadedRecordTableWidgetViewId({
@@ -92,6 +91,7 @@ export const RecordTableWidgetViewLoadEffect = ({
     viewHasFields,
     objectMetadataItem,
     loadRecordIndexStates,
+    recordIndexId,
   ]);
 
   return null;

@@ -19,7 +19,7 @@ const NAV_ITEM_GQL_FIELDS = `
   icon
   link
   position
-  folderId
+  parentId
   applicationId
 `;
 
@@ -80,7 +80,7 @@ describe('Manifest update - navigation menu items', () => {
             icon: 'IconLink',
             position: 1,
             link: 'https://example.com',
-            folderUniversalIdentifier: TEST_FOLDER_ID,
+            parentUniversalIdentifier: TEST_FOLDER_ID,
           },
           {
             universalIdentifier: TEST_FOLDER_ID,
@@ -115,7 +115,7 @@ describe('Manifest update - navigation menu items', () => {
     expect(child).toMatchObject({
       type: NavigationMenuItemType.LINK,
       name: 'Child Link',
-      folderId: folder!.id,
+      parentId: folder!.id,
     });
   }, 60000);
 
@@ -167,6 +167,76 @@ describe('Manifest update - navigation menu items', () => {
     });
   }, 60000);
 
+  it('should move existing menu items into a folder created in the same sync', async () => {
+    await syncApplication({
+      manifest: buildManifest({
+        navigationMenuItems: [
+          {
+            universalIdentifier: TEST_CHILD_ID,
+            type: NavigationMenuItemType.LINK,
+            name: 'Child Link',
+            icon: 'IconLink',
+            position: 0,
+            link: 'https://example.com',
+          },
+        ],
+      }),
+      expectToFail: false,
+    });
+
+    const itemsAfterFirstSync = await findAppNavigationMenuItems();
+
+    expect(itemsAfterFirstSync).toHaveLength(1);
+    expect(itemsAfterFirstSync[0]).toMatchObject({
+      type: NavigationMenuItemType.LINK,
+      name: 'Child Link',
+      parentId: null,
+    });
+
+    await syncApplication({
+      manifest: buildManifest({
+        navigationMenuItems: [
+          {
+            universalIdentifier: TEST_FOLDER_ID,
+            type: NavigationMenuItemType.FOLDER,
+            name: 'Test Folder',
+            icon: 'IconFolder',
+            position: 0,
+          },
+          {
+            universalIdentifier: TEST_CHILD_ID,
+            type: NavigationMenuItemType.LINK,
+            name: 'Child Link',
+            icon: 'IconLink',
+            position: 0,
+            link: 'https://example.com',
+            parentUniversalIdentifier: TEST_FOLDER_ID,
+          },
+        ],
+      }),
+      expectToFail: false,
+    });
+
+    const itemsAfterSecondSync = await findAppNavigationMenuItems();
+
+    expect(itemsAfterSecondSync).toHaveLength(2);
+
+    const folder = itemsAfterSecondSync.find(
+      (item) => item.type === NavigationMenuItemType.FOLDER,
+    );
+    const child = itemsAfterSecondSync.find(
+      (item) => item.type === NavigationMenuItemType.LINK,
+    );
+
+    expect(folder).toBeDefined();
+    expect(child).toBeDefined();
+    expect(child).toMatchObject({
+      type: NavigationMenuItemType.LINK,
+      name: 'Child Link',
+      parentId: folder!.id,
+    });
+  }, 60000);
+
   it('should delete navigation menu items when removed from manifest on second sync', async () => {
     await syncApplication({
       manifest: buildManifest({
@@ -185,7 +255,7 @@ describe('Manifest update - navigation menu items', () => {
             icon: 'IconLink',
             position: 1,
             link: 'https://example.com',
-            folderUniversalIdentifier: TEST_FOLDER_ID,
+            parentUniversalIdentifier: TEST_FOLDER_ID,
           },
         ],
       }),

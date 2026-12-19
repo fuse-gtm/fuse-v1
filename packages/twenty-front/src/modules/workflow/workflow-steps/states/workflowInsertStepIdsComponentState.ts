@@ -1,8 +1,9 @@
 import { createAtomComponentState } from '@/ui/utilities/state/jotai/utils/createAtomComponentState';
 import { WorkflowVisualizerComponentInstanceContext } from '@/workflow/workflow-diagram/states/contexts/WorkflowVisualizerComponentInstanceContext';
-import { type WorkflowStepConnectionOptions } from '@/workflow/workflow-diagram/workflow-iterator/types/WorkflowStepConnectionOptions';
+import { type WorkflowStepConnectionOptions } from '@/workflow/workflow-diagram/types/WorkflowStepConnectionOptions';
 
-type WorkflowInsertStepIdsState = {
+export type WorkflowInsertStepIdsState = {
+  stepId?: string;
   parentStepId: string | undefined;
   nextStepId: string | undefined;
   position?: { x: number; y: number };

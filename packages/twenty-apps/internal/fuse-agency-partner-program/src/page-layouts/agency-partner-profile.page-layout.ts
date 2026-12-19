@@ -16,12 +16,13 @@ export default definePageLayout({
       title: 'Agency Overview',
       position: 60,
       icon: 'IconAffiliate',
-      layoutMode: PageLayoutTabLayoutMode.CANVAS,
+      layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
       widgets: [
         {
           universalIdentifier: PAGE_LAYOUT_IDS.overviewWidget,
           title: 'Agency Overview',
           type: 'FRONT_COMPONENT',
+          heightBehavior: 'TAB_VIEWPORT',
           configuration: {
             configurationType: 'FRONT_COMPONENT',
             frontComponentUniversalIdentifier:
@@ -35,12 +36,13 @@ export default definePageLayout({
       title: 'Application Review',
       position: 70,
       icon: 'IconClipboardText',
-      layoutMode: PageLayoutTabLayoutMode.CANVAS,
+      layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
       widgets: [
         {
           universalIdentifier: PAGE_LAYOUT_IDS.applicationReviewWidget,
           title: 'Application Review',
           type: 'FRONT_COMPONENT',
+          heightBehavior: 'TAB_VIEWPORT',
           configuration: {
             configurationType: 'FRONT_COMPONENT',
             frontComponentUniversalIdentifier:
@@ -54,12 +56,13 @@ export default definePageLayout({
       title: 'Performance',
       position: 80,
       icon: 'IconChartBar',
-      layoutMode: PageLayoutTabLayoutMode.CANVAS,
+      layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
       widgets: [
         {
           universalIdentifier: PAGE_LAYOUT_IDS.performanceWidget,
           title: 'Performance',
           type: 'FRONT_COMPONENT',
+          heightBehavior: 'TAB_VIEWPORT',
           configuration: {
             configurationType: 'FRONT_COMPONENT',
             frontComponentUniversalIdentifier: FRONT_COMPONENT_IDS.performance,

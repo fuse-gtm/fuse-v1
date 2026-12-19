@@ -1,8 +1,8 @@
-import { v4 } from 'uuid';
+import { v7 } from 'uuid';
 import { isDefined } from 'twenty-shared/utils';
 
 import { type ApplicationService } from 'src/engine/core-modules/application/application.service';
-import { CommandMenuItemAvailabilityType } from 'src/engine/metadata-modules/command-menu-item/enums/command-menu-item-availability-type.enum';
+import { CommandMenuItemAvailabilityType } from 'twenty-shared/types';
 import { EngineComponentKey } from 'src/engine/metadata-modules/command-menu-item/enums/engine-component-key.enum';
 import { type FlatCommandMenuItem } from 'src/engine/metadata-modules/flat-command-menu-item/types/flat-command-menu-item.type';
 import { type WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
@@ -67,13 +67,14 @@ export const prefillFrontComponentCommandMenuItems = async ({
       });
 
       return {
-        id: v4(),
+        id: v7(),
         universalIdentifier: definition.universalIdentifier,
         applicationId: frontComponent.applicationId,
         applicationUniversalIdentifier:
           frontComponent.applicationUniversalIdentifier,
         workspaceId,
         workflowVersionId: null,
+        coreWorkflowVersionId: null,
         frontComponentId: definition.frontComponentId,
         frontComponentUniversalIdentifier:
           definitionFrontComponent?.universalIdentifier ?? null,
@@ -85,8 +86,14 @@ export const prefillFrontComponentCommandMenuItems = async ({
         isPinned: definition.isPinned ?? false,
         availabilityType: CommandMenuItemAvailabilityType.GLOBAL,
         conditionalAvailabilityExpression: null,
+        conditionalPinnedExpression: null,
+        conditionalAvailability: null,
+        conditionalPinned: null,
+        availabilityNativePageKey: null,
         availabilityObjectMetadataId: null,
         availabilityObjectMetadataUniversalIdentifier: null,
+        navigationTargetObjectMetadataId: null,
+        navigationTargetObjectMetadataUniversalIdentifier: null,
         payload: null,
         hotKeys: null,
         pageLayoutId: definition.pageLayoutId ?? null,

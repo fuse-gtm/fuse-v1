@@ -32,6 +32,23 @@ describe('computeSubscriptionUpdateOptions', () => {
     });
   });
 
+  it('returns no proration and plan metadata for PLAN update type during trial', () => {
+    const result = computeSubscriptionUpdateOptions(
+      {
+        type: SubscriptionUpdateType.PLAN,
+        newPlan: BillingPlanKey.ENTERPRISE,
+      },
+      { isTrialing: true },
+    );
+
+    expect(result).toEqual({
+      proration: 'none',
+      metadata: {
+        plan: BillingPlanKey.ENTERPRISE,
+      },
+    });
+  });
+
   it('returns proration and anchor for INTERVAL update type', () => {
     const result = computeSubscriptionUpdateOptions({
       type: SubscriptionUpdateType.INTERVAL,
@@ -44,11 +61,79 @@ describe('computeSubscriptionUpdateOptions', () => {
     });
   });
 
-  it('returns only proration for SEATS update type', () => {
-    const result = computeSubscriptionUpdateOptions({
-      type: SubscriptionUpdateType.SEATS,
-      newSeats: 10,
+  it('returns no proration or anchor for INTERVAL update type during trial', () => {
+    const result = computeSubscriptionUpdateOptions(
+      {
+        type: SubscriptionUpdateType.INTERVAL,
+        newInterval: SubscriptionInterval.Month,
+      },
+      { isTrialing: true },
+    );
+
+    expect(result).toEqual({
+      proration: 'none',
     });
+  });
+
+  it('returns always_invoice when a quantity goes up', () => {
+    const result = computeSubscriptionUpdateOptions(
+      {
+        type: SubscriptionUpdateType.QUANTITIES,
+        newSeats: 10,
+      },
+      { isQuantityIncrease: true },
+    );
+
+    expect(result).toEqual({
+      proration: 'always_invoice',
+    });
+  });
+
+  it('returns create_prorations when no quantity goes up', () => {
+    const result = computeSubscriptionUpdateOptions(
+      {
+        type: SubscriptionUpdateType.QUANTITIES,
+        newSeats: 5,
+      },
+      { isQuantityIncrease: false },
+    );
+
+    expect(result).toEqual({
+      proration: 'create_prorations',
+    });
+  });
+
+  it('returns create_prorations when a quantity goes up on an invoice-paying subscription', () => {
+    const result = computeSubscriptionUpdateOptions(
+      {
+        type: SubscriptionUpdateType.QUANTITIES,
+        newSeats: 10,
+      },
+      { isQuantityIncrease: true, isSendInvoice: true },
+    );
+
+    expect(result).toEqual({
+      proration: 'create_prorations',
+    });
+  });
+
+  it('rejects an applications update raising a quantity when the payment fails', () => {
+    const result = computeSubscriptionUpdateOptions(
+      { type: SubscriptionUpdateType.APPLICATIONS },
+      { isQuantityIncrease: true },
+    );
+
+    expect(result).toEqual({
+      proration: 'always_invoice',
+      paymentBehavior: 'error_if_incomplete',
+    });
+  });
+
+  it('prorates an applications update with no quantity going up on the next invoice', () => {
+    const result = computeSubscriptionUpdateOptions(
+      { type: SubscriptionUpdateType.APPLICATIONS },
+      { isQuantityIncrease: false },
+    );
 
     expect(result).toEqual({
       proration: 'create_prorations',

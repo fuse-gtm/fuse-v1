@@ -1,48 +1,65 @@
 import { useContextStoreObjectMetadataItemOrThrow } from '@/context-store/hooks/useContextStoreObjectMetadataItemOrThrow';
 import { contextStoreCurrentViewIdComponentState } from '@/context-store/states/contextStoreCurrentViewIdComponentState';
+import { useApplyQueryParamsToRecordIndexStates } from '@/object-record/record-index/hooks/useApplyQueryParamsToRecordIndexStates';
 import { useLoadRecordIndexStates } from '@/object-record/record-index/hooks/useLoadRecordIndexStates';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
 import { viewFromViewIdFamilySelector } from '@/views/states/selectors/viewFromViewIdFamilySelector';
 import { useEffect, useState } from 'react';
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
 export const RecordIndexLoadBaseOnContextStoreEffect = () => {
   const { loadRecordIndexStates } = useLoadRecordIndexStates();
+  const { hasRecordIndexQueryParams, applyQueryParamsToRecordIndexStates } =
+    useApplyQueryParamsToRecordIndexStates();
   const contextStoreCurrentViewId = useAtomComponentStateValue(
     contextStoreCurrentViewIdComponentState,
   );
 
-  const [loadedViewId, setLoadedViewId] = useState<string | undefined>(
-    undefined,
-  );
+  const [loadedViewKey, setLoadedViewKey] = useState<string | undefined>();
 
   const view = useAtomFamilySelectorValue(viewFromViewIdFamilySelector, {
     viewId: contextStoreCurrentViewId ?? '',
   });
 
+  const viewGroupsSignature = (view?.viewGroups ?? [])
+    .map((viewGroup) => viewGroup.id)
+    .sort()
+    .join(',');
+
+  const hasViewFields = isNonEmptyArray(view?.viewFields);
+
+  const currentViewLoadKey = isDefined(contextStoreCurrentViewId)
+    ? `${contextStoreCurrentViewId}-${viewGroupsSignature}-${hasViewFields}`
+    : undefined;
+
   const { objectMetadataItem } = useContextStoreObjectMetadataItemOrThrow();
 
   useEffect(() => {
-    if (
-      isDefined(contextStoreCurrentViewId) &&
-      loadedViewId === contextStoreCurrentViewId
-    ) {
+    const isCurrentViewLoaded =
+      isDefined(currentViewLoadKey) && loadedViewKey === currentViewLoadKey;
+
+    if (isCurrentViewLoaded && !hasRecordIndexQueryParams) {
       return;
     }
 
-    if (!isDefined(objectMetadataItem)) {
+    if (!isDefined(objectMetadataItem) || !isDefined(view)) {
       return;
     }
 
-    if (isDefined(view)) {
+    if (!isCurrentViewLoaded) {
       loadRecordIndexStates(view, objectMetadataItem);
-      setLoadedViewId(contextStoreCurrentViewId);
+      setLoadedViewKey(currentViewLoadKey);
     }
+
+    // URL params override the view, so they must be applied after it in the same pass
+    applyQueryParamsToRecordIndexStates(objectMetadataItem.id);
   }, [
-    contextStoreCurrentViewId,
+    applyQueryParamsToRecordIndexStates,
+    currentViewLoadKey,
+    hasRecordIndexQueryParams,
     loadRecordIndexStates,
-    loadedViewId,
+    loadedViewKey,
     objectMetadataItem,
     view,
   ]);

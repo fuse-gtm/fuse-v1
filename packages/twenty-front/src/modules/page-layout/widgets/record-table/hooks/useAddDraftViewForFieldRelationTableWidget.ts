@@ -7,10 +7,10 @@ import { useStore } from 'jotai';
 import { useCallback } from 'react';
 import { ViewFilterOperand } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
+import { v7 } from 'uuid';
 
 export const useAddDraftViewForFieldRelationTableWidget = (
-  pageLayoutId: string,
+  pageLayoutId?: string,
 ) => {
   const recordTableWidgetViewDraftState = useAtomComponentStateCallbackState(
     recordTableWidgetViewDraftComponentState,
@@ -22,11 +22,17 @@ export const useAddDraftViewForFieldRelationTableWidget = (
   const store = useStore();
 
   const addDraftViewForFieldRelationTableWidget = useCallback(
-    (
-      widgetId: string,
-      targetObjectMetadataId: string,
-      inverseFieldMetadataId: string,
-    ): string | undefined => {
+    ({
+      widgetId,
+      targetObjectMetadataId,
+      inverseFieldMetadataId,
+      relationTargetFieldMetadataId,
+    }: {
+      widgetId: string;
+      targetObjectMetadataId: string;
+      inverseFieldMetadataId: string;
+      relationTargetFieldMetadataId?: string | null;
+    }): string | undefined => {
       const targetObjectMetadataItem = objectMetadataItems.find(
         (objectMetadataItem) =>
           objectMetadataItem.id === targetObjectMetadataId,
@@ -44,7 +50,7 @@ export const useAddDraftViewForFieldRelationTableWidget = (
         ...baseSnapshot,
         viewFilters: [
           {
-            id: v4(),
+            id: v7(),
             fieldMetadataId: inverseFieldMetadataId,
             operand: ViewFilterOperand.IS,
             value: JSON.stringify({
@@ -55,6 +61,8 @@ export const useAddDraftViewForFieldRelationTableWidget = (
             viewFilterGroupId: null,
             positionInViewFilterGroup: null,
             subFieldName: null,
+            relationTargetFieldMetadataId:
+              relationTargetFieldMetadataId ?? null,
           },
         ],
       };

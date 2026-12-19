@@ -6,16 +6,16 @@ import { currentWorkspaceMemberState } from '@/auth/states/currentWorkspaceMembe
 import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
 import { setTestObjectMetadataItemsInMetadataStore } from '~/testing/utils/setTestObjectMetadataItemsInMetadataStore';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
+
 import { SettingsPath } from 'twenty-shared/types';
 import { ComponentWithRouterDecorator } from '~/testing/decorators/ComponentWithRouterDecorator';
-import { ObjectMetadataItemsDecorator } from '~/testing/decorators/ObjectMetadataItemsDecorator';
 import { LoadedDecorator } from '~/testing/decorators/LoadedDecorator';
-import { SnackBarDecorator } from '~/testing/decorators/SnackBarDecorator';
+import { ObjectMetadataItemsDecorator } from '~/testing/decorators/ObjectMetadataItemsDecorator';
+import { ToastDecorator } from '~/testing/decorators/ToastDecorator';
 import { graphqlMocks } from '~/testing/graphqlMocks';
 import { mockedWorkspaceMemberData } from '~/testing/mock-data/users';
 import { getTestEnrichedObjectMetadataItemsMock } from '~/testing/utils/getTestEnrichedObjectMetadataItemsMock';
 
-import { NavigationDrawerFixedContent } from '@/ui/navigation/navigation-drawer/components/NavigationDrawerFixedContent';
 import { NavigationDrawerSubItem } from '@/ui/navigation/navigation-drawer/components/NavigationDrawerSubItem';
 import { getSettingsPath } from 'twenty-shared/utils';
 import {
@@ -34,9 +34,8 @@ import {
   IconUserCircle,
   IconUsers,
 } from 'twenty-ui/icon';
-import { AdvancedSettingsToggle } from 'twenty-ui/input';
-import { getOsControlSymbol } from 'twenty-ui/utilities';
 
+import { NavigationDrawerHeader } from '@/navigation/components/NavigationDrawerHeader';
 import { NavigationDrawer } from '@/ui/navigation/navigation-drawer/components/NavigationDrawer';
 import { NavigationDrawerItem } from '@/ui/navigation/navigation-drawer/components/NavigationDrawerItem';
 import { NavigationDrawerItemGroup } from '@/ui/navigation/navigation-drawer/components/NavigationDrawerItemGroup';
@@ -48,7 +47,7 @@ const meta: Meta<typeof NavigationDrawer> = {
   component: NavigationDrawer,
   decorators: [
     ComponentWithRouterDecorator,
-    SnackBarDecorator,
+    ToastDecorator,
     ObjectMetadataItemsDecorator,
     LoadedDecorator,
     (Story) => {
@@ -69,7 +68,8 @@ const meta: Meta<typeof NavigationDrawer> = {
     layout: 'fullscreen',
     msw: graphqlMocks,
   },
-  argTypes: { children: { control: false } },
+  args: { header: <NavigationDrawerHeader /> },
+  argTypes: { children: { control: false }, header: { control: false } },
 };
 
 export default meta;
@@ -77,7 +77,6 @@ type Story = StoryObj<typeof NavigationDrawer>;
 
 export const Default: Story = {
   args: {
-    title: 'Default',
     children: (
       <>
         <NavigationDrawerSection>
@@ -91,7 +90,7 @@ export const Default: Story = {
           <NavigationDrawerItem
             label="Search"
             Icon={IconSearch}
-            modifier={{ keyboard: [`${getOsControlSymbol()}`, 'K'] }}
+            modifier={{ keyboard: ['Mod', 'K'] }}
           />
           <NavigationDrawerItem
             label="Settings"
@@ -123,7 +122,6 @@ export const Default: Story = {
 
 export const Settings: Story = {
   args: {
-    title: 'Settings',
     children: (
       <>
         <NavigationDrawerSection>
@@ -142,18 +140,28 @@ export const Settings: Story = {
           <NavigationDrawerItemGroup>
             <NavigationDrawerItem
               label="Accounts"
-              to={getSettingsPath(SettingsPath.Accounts)}
+              to={getSettingsPath(SettingsPath.AppPreferences)}
               Icon={IconAt}
             />
             <NavigationDrawerSubItem
               label="Emails"
-              to={getSettingsPath(SettingsPath.AccountsEmails)}
+              to={getSettingsPath(
+                SettingsPath.AppPreferences,
+                undefined,
+                undefined,
+                'emails',
+              )}
               Icon={IconMail}
               subItemState="intermediate-before-selected"
             />
             <NavigationDrawerSubItem
               label="Calendar"
-              to={getSettingsPath(SettingsPath.AccountsCalendars)}
+              to={getSettingsPath(
+                SettingsPath.AppPreferences,
+                undefined,
+                undefined,
+                'calendar',
+              )}
               Icon={IconCalendarEvent}
               subItemState="last-selected"
             />
@@ -182,14 +190,6 @@ export const Settings: Story = {
             Icon={IconServer}
           />
         </NavigationDrawerSection>
-
-        <NavigationDrawerFixedContent>
-          <AdvancedSettingsToggle
-            isAdvancedModeEnabled={false}
-            setIsAdvancedModeEnabled={() => {}}
-            label="Advanced:"
-          />
-        </NavigationDrawerFixedContent>
       </>
     ),
   },

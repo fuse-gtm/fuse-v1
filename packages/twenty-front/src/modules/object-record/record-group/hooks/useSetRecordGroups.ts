@@ -6,7 +6,6 @@ import { recordGroupDefinitionFamilyState } from '@/object-record/record-group/s
 import { recordGroupIdsComponentState } from '@/object-record/record-group/states/recordGroupIdsComponentState';
 import { type RecordGroupDefinition } from '@/object-record/record-group/types/RecordGroupDefinition';
 import { recordIndexGroupFieldMetadataItemComponentState } from '@/object-record/record-index/states/recordIndexGroupFieldMetadataComponentState';
-import { getRecordIndexIdFromObjectNamePluralAndViewId } from '@/object-record/utils/getRecordIndexIdFromObjectNamePluralAndViewId';
 import { type ViewGroup } from '@/views/types/ViewGroup';
 import { mapViewGroupsToRecordGroupDefinitions } from '@/views/utils/mapViewGroupsToRecordGroupDefinitions';
 import { useCallback } from 'react';
@@ -56,12 +55,10 @@ export const useSetRecordGroups = () => {
         });
       const currentFieldMetadata = store.get(recordIndexGroupFieldMetadata);
 
-      // Set the field metadata linked to the record groups
       if (!isDeeplyEqual(fieldMetadata, currentFieldMetadata)) {
         store.set(recordIndexGroupFieldMetadata, fieldMetadata);
       }
 
-      // Set the record groups by id
       recordGroups.forEach((recordGroup) => {
         const existingRecordGroup = store.get(
           recordGroupDefinitionFamilyState.atomFamily(recordGroup.id),
@@ -79,12 +76,10 @@ export const useSetRecordGroups = () => {
 
       const recordGroupIds = recordGroups.map(({ id }) => id);
 
-      // Get ids that has been removed between the current and new record groups
       const removedRecordGroupIds = currentRecordGroupIds.filter(
         (id) => !recordGroupIds.includes(id),
       );
 
-      // Remove the record groups that has been removed
       removedRecordGroupIds.forEach((id) => {
         store.set(recordGroupDefinitionFamilyState.atomFamily(id), undefined);
       });
@@ -93,7 +88,6 @@ export const useSetRecordGroups = () => {
         return;
       }
 
-      // Set the record group ids
       store.set(
         recordGroupIdsComponentState.atomFamily({
           instanceId: recordIndexId,
@@ -106,21 +100,16 @@ export const useSetRecordGroups = () => {
 
   const setRecordGroupsFromViewGroups = useCallback(
     ({
-      viewId,
       mainGroupByFieldMetadataId,
       viewGroups,
       objectMetadataItem,
+      recordIndexId,
     }: {
-      viewId: string;
       mainGroupByFieldMetadataId: string;
       viewGroups: ViewGroup[];
       objectMetadataItem: EnrichedObjectMetadataItem;
+      recordIndexId: string;
     }) => {
-      const recordIndexId = getRecordIndexIdFromObjectNamePluralAndViewId(
-        objectMetadataItem.namePlural,
-        viewId,
-      );
-
       const newGroupDefinitions = mapViewGroupsToRecordGroupDefinitions({
         mainGroupByFieldMetadataId,
         objectMetadataItem,

@@ -19,7 +19,7 @@ type ProcessGroupByConnectionWithRecordsArgs = {
     hasPreviousPage?: boolean;
   };
   records: RecordGqlNode[];
-  operation: 'create' | 'update' | 'delete';
+  operation: 'create' | 'update' | 'detach' | 'delete';
   queryFilter: any;
   shouldMatchRootQueryFilter: boolean;
   groupByDimensionValues: readonly string[];
@@ -27,6 +27,7 @@ type ProcessGroupByConnectionWithRecordsArgs = {
     | Array<Record<string, boolean | Record<string, string>>>
     | Record<string, boolean | Record<string, string>>;
   objectMetadataItem: EnrichedObjectMetadataItem;
+  objectMetadataItems: EnrichedObjectMetadataItem[];
   readField: ReadFieldFunction;
   toReference: ToReferenceFunction;
 };
@@ -41,6 +42,7 @@ export const processGroupByConnectionWithRecords = ({
   groupByDimensionValues,
   groupByConfig,
   objectMetadataItem,
+  objectMetadataItems,
   readField,
   toReference,
 }: ProcessGroupByConnectionWithRecordsArgs): {
@@ -58,12 +60,6 @@ export const processGroupByConnectionWithRecords = ({
   let totalCountDelta = 0;
 
   for (const record of records) {
-    const recordMatchesFilter = isRecordMatchingFilter({
-      record,
-      filter: queryFilter ?? {},
-      objectMetadataItem,
-    });
-
     const belongsToGroup = doesRecordBelongToGroup(
       record,
       groupByDimensionValues,
@@ -76,10 +72,19 @@ export const processGroupByConnectionWithRecords = ({
       continue;
     }
 
-    const recordIndexInEdges = cachedEdges.findIndex(
+    const recordIndexInEdges = nextEdges.findIndex(
       (cachedEdge) => readField('id', cachedEdge.node) === record.id,
     );
     const recordExistsInEdges = recordIndexInEdges !== -1;
+
+    const recordMatchesFilter = isRecordMatchingFilter({
+      record,
+      filter: queryFilter ?? {},
+      objectMetadataItem,
+      objectMetadataItems,
+      shouldAllowUnloadedRelationsToMatch:
+        operation === 'update' && recordExistsInEdges,
+    });
 
     if (operation === 'create') {
       const shouldAdd =
@@ -102,7 +107,7 @@ export const processGroupByConnectionWithRecords = ({
       }
     }
 
-    if (operation === 'update') {
+    if (operation === 'update' || operation === 'detach') {
       const shouldBeInGroup = recordMatchesFilter && belongsToGroup;
 
       if (shouldBeInGroup && !recordExistsInEdges) {

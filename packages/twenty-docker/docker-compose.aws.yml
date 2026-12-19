@@ -13,7 +13,7 @@ services:
     volumes:
       - /opt/fuse/certs/rds-combined-ca-bundle.pem:/app/certs/rds-ca.pem:ro
     environment:
-      PG_DATABASE_URL: postgres://${PG_DATABASE_USER:-postgres}:${PG_DATABASE_PASSWORD:-postgres}@${PG_DATABASE_HOST:-db}:${PG_DATABASE_PORT:-5432}/${PG_DATABASE_NAME:-default}?sslmode=require
+      PG_DATABASE_URL: postgres://${PG_DATABASE_USER:-postgres}:${PG_DATABASE_PASSWORD:-postgres}@${PG_DATABASE_HOST:-db}:${PG_DATABASE_PORT:-5432}/${PG_DATABASE_NAME:-default}?sslmode=verify-full&sslrootcert=/app/certs/rds-ca.pem
       NODE_EXTRA_CA_CERTS: /app/certs/rds-ca.pem
 
   worker:
@@ -25,7 +25,7 @@ services:
     volumes:
       - /opt/fuse/certs/rds-combined-ca-bundle.pem:/app/certs/rds-ca.pem:ro
     environment:
-      PG_DATABASE_URL: postgres://${PG_DATABASE_USER:-postgres}:${PG_DATABASE_PASSWORD:-postgres}@${PG_DATABASE_HOST:-db}:${PG_DATABASE_PORT:-5432}/${PG_DATABASE_NAME:-default}?sslmode=require
+      PG_DATABASE_URL: postgres://${PG_DATABASE_USER:-postgres}:${PG_DATABASE_PASSWORD:-postgres}@${PG_DATABASE_HOST:-db}:${PG_DATABASE_PORT:-5432}/${PG_DATABASE_NAME:-default}?sslmode=verify-full&sslrootcert=/app/certs/rds-ca.pem
       NODE_EXTRA_CA_CERTS: /app/certs/rds-ca.pem
 
   db:

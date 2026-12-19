@@ -4,7 +4,11 @@ import { upsertObjectPermissions } from 'test/integration/metadata/suites/object
 import { createOneRole } from 'test/integration/metadata/suites/role/utils/create-one-role.util';
 import { deleteOneRole } from 'test/integration/metadata/suites/role/utils/delete-one-role.util';
 import { findRoles } from 'test/integration/metadata/suites/role/utils/find-roles.util';
-import { makeMetadataAPIRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
+import { makeMetadataApiRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
+import {
+  grantRoleWideAccessToChannelObjects,
+  revokeRoleWideAccessToChannelObjects,
+} from 'test/integration/utils/role-wide-access-to-channel-objects.util';
 import { jestExpectToBeDefined } from 'test/utils/jest-expect-to-be-defined.util.test';
 import {
   eachTestingContextFilter,
@@ -14,11 +18,11 @@ import { isDefined } from 'twenty-shared/utils';
 import { v4 } from 'uuid';
 
 import { type UpsertObjectPermissionsInput } from 'src/engine/metadata-modules/object-permission/dtos/upsert-object-permissions.input';
+import { WORKSPACE_CUSTOM_APPLICATION_GRANTED_ROLE_LABEL } from 'src/engine/core-modules/application/constants/workspace-custom-application-granted-role.constant';
 
 type GlobalTestContext = {
   editableRoleId: string;
   nonEditableRoleId: string;
-  systemObjectMetadataId: string;
   nonSystemObjectMetadataId: string;
   editableRoleWithNoReadId: string;
 };
@@ -98,23 +102,6 @@ const failingObjectPermissionUpsertTestCases: EachTestingContext<TestContext>[] 
       },
     },
     {
-      title: 'when object is system object',
-      context: {
-        input: (globalContext) => ({
-          roleId: globalContext.editableRoleId,
-          objectPermissions: [
-            {
-              objectMetadataId: globalContext.systemObjectMetadataId,
-              canReadObjectRecords: true,
-              canUpdateObjectRecords: false,
-              canSoftDeleteObjectRecords: false,
-              canDestroyObjectRecords: false,
-            },
-          ],
-        }),
-      },
-    },
-    {
       title:
         'when read=false but canUpdateObjectRecords=true (read/write consistency)',
       context: {
@@ -137,11 +124,11 @@ const failingObjectPermissionUpsertTestCases: EachTestingContext<TestContext>[] 
 describe('Object permission upsert should fail', () => {
   let editableRoleId: string;
   let nonEditableRoleId: string;
-  let systemObjectMetadataId: string;
   let nonSystemObjectMetadataId: string;
   let editableRoleWithNoReadId: string;
 
   beforeAll(async () => {
+    await grantRoleWideAccessToChannelObjects();
     const { data: roleData } = await createOneRole({
       expectToFail: false,
       input: {
@@ -194,12 +181,13 @@ describe('Object permission upsert should fail', () => {
     });
 
     jestExpectToBeDefined(rolesData?.getRoles);
-    const adminRole = rolesData.getRoles.find(
+    const nonEditableRole = rolesData.getRoles.find(
       (role: { label: string; isEditable: boolean }) =>
-        role.label === 'Admin' && role.isEditable === false,
+        role.label === WORKSPACE_CUSTOM_APPLICATION_GRANTED_ROLE_LABEL &&
+        role.isEditable === false,
     );
-    jestExpectToBeDefined(adminRole);
-    nonEditableRoleId = adminRole.id;
+    jestExpectToBeDefined(nonEditableRole);
+    nonEditableRoleId = nonEditableRole.id;
 
     const getObjectMetadataOperation = {
       query: gql`
@@ -217,17 +205,10 @@ describe('Object permission upsert should fail', () => {
       `,
     };
 
-    const objectMetadataResponse = await makeMetadataAPIRequest(
+    const objectMetadataResponse = await makeMetadataApiRequest(
       getObjectMetadataOperation,
     );
     const edges = objectMetadataResponse.body.data?.objects?.edges ?? [];
-    const systemObjectNode = edges.find(
-      (edge: { node: { isSystem: boolean | string } }) =>
-        edge.node.isSystem === true || String(edge.node.isSystem) === 'true',
-    )?.node;
-    jestExpectToBeDefined(systemObjectNode);
-    systemObjectMetadataId = systemObjectNode.id;
-
     const nonSystemObjectNode = edges.find(
       (edge: { node: { isSystem: boolean | string } }) =>
         edge.node.isSystem === false || String(edge.node.isSystem) === 'false',
@@ -249,6 +230,7 @@ describe('Object permission upsert should fail', () => {
         input: { idToDelete: editableRoleWithNoReadId },
       });
     }
+    await revokeRoleWideAccessToChannelObjects();
   });
 
   it.each(eachTestingContextFilter(failingObjectPermissionUpsertTestCases))(
@@ -257,7 +239,6 @@ describe('Object permission upsert should fail', () => {
       const globalContext: GlobalTestContext = {
         editableRoleId: editableRoleId ?? '',
         nonEditableRoleId: nonEditableRoleId ?? '',
-        systemObjectMetadataId: systemObjectMetadataId ?? '',
         nonSystemObjectMetadataId: nonSystemObjectMetadataId ?? '',
         editableRoleWithNoReadId: editableRoleWithNoReadId ?? '',
       };

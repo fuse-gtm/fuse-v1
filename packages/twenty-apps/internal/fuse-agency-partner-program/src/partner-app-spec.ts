@@ -1,4 +1,4 @@
-import { type PartnerAppSpec } from 'twenty-shared/application';
+import { type PartnerAppSpec } from 'twenty-shared/application/partnerAppSpecType';
 import { STANDARD_OBJECT_IDS } from 'src/constants/core-identifiers';
 import {
   APPLICATION_UNIVERSAL_IDENTIFIER,
@@ -38,7 +38,7 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
     packageJsonChecksum: null,
     yarnLockChecksum: null,
   },
-  version: '0.1.1',
+  version: '0.1.5',
   requiredApplicationVariables: ['AGENCY_EVENT_SIGNING_SECRET'],
   taxonomy: {
     partnerType: 'agency',
@@ -56,17 +56,17 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
   standardObjectExtensions: [
     {
       objectUniversalIdentifier: STANDARD_OBJECT_IDS.company,
-      fields: [{ universalIdentifier: FIELD_IDS.company.agencyApplications }] as any,
+      fields: [{ universalIdentifier: FIELD_IDS.company.agencyApplications }],
     },
     {
       objectUniversalIdentifier: STANDARD_OBJECT_IDS.person,
-      fields: [{ universalIdentifier: FIELD_IDS.person.agencyApplications }] as any,
+      fields: [{ universalIdentifier: FIELD_IDS.person.agencyApplications }],
     },
     {
       objectUniversalIdentifier: STANDARD_OBJECT_IDS.opportunity,
       fields: [
         { universalIdentifier: FIELD_IDS.opportunity.agencyAttributions },
-      ] as any,
+      ],
     },
   ],
   customObjects: [
@@ -79,7 +79,7 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
     { universalIdentifier: OBJECT_IDS.agencyReviewEvent },
     { universalIdentifier: OBJECT_IDS.agencyReferralEvent },
     { universalIdentifier: OBJECT_IDS.agencyReferralRollup },
-  ] as any,
+  ],
   relationFields: [
     { universalIdentifier: FIELD_IDS.agencyApplication.partnerProfile },
     { universalIdentifier: FIELD_IDS.agencyApplication.company },
@@ -114,8 +114,8 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
     { universalIdentifier: FIELD_IDS.partnerProfile.reviewEvents },
     { universalIdentifier: FIELD_IDS.partnerProfile.referralEvents },
     { universalIdentifier: FIELD_IDS.partnerProfile.referralRollups },
-  ] as any,
-  roles: [{ universalIdentifier: DEFAULT_ROLE_UNIVERSAL_IDENTIFIER }] as any,
+  ],
+  roles: [{ universalIdentifier: DEFAULT_ROLE_UNIVERSAL_IDENTIFIER }],
   views: [
     { universalIdentifier: VIEW_IDS.applications },
     { universalIdentifier: VIEW_IDS.activeAgencies },
@@ -128,8 +128,8 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
     { universalIdentifier: VIEW_IDS.reviewEvents },
     { universalIdentifier: VIEW_IDS.referralEvents },
     { universalIdentifier: VIEW_IDS.referralRollups },
-  ] as any,
-  pageLayouts: [{ universalIdentifier: PAGE_LAYOUT_IDS.partnerProfile }] as any,
+  ],
+  pageLayouts: [{ universalIdentifier: PAGE_LAYOUT_IDS.partnerProfile }],
   navigationMenuItems: [
     { universalIdentifier: NAVIGATION_IDS.folder },
     { universalIdentifier: NAVIGATION_IDS.applications },
@@ -143,12 +143,12 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
     { universalIdentifier: NAVIGATION_IDS.reviewEvents },
     { universalIdentifier: NAVIGATION_IDS.referralEvents },
     { universalIdentifier: NAVIGATION_IDS.referralRollups },
-  ] as any,
+  ],
   frontComponents: [
     { universalIdentifier: FRONT_COMPONENT_UNIVERSAL_IDENTIFIER },
     { universalIdentifier: FRONT_COMPONENT_IDS.applicationReview },
     { universalIdentifier: FRONT_COMPONENT_IDS.performance },
-  ] as any,
+  ],
   logicFunctions: [
     {
       universalIdentifier: POST_INSTALL_UNIVERSAL_IDENTIFIER,
@@ -214,13 +214,13 @@ export const fuseAgencyPartnerProgramSpec: PartnerAppSpec = {
       handlerName: 'default.config.handler',
       toolInputSchema: {},
     },
-  ] as any,
+  ],
   skills: [
     { universalIdentifier: SKILL_IDS.agencyProgramOperator },
-  ] as any,
+  ],
   agents: [
     { universalIdentifier: AGENT_IDS.agencyProgramOperator },
-  ] as any,
+  ],
   installHooks: {
     postInstallLogicFunctionUniversalIdentifier:
       POST_INSTALL_UNIVERSAL_IDENTIFIER,

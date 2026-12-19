@@ -20,10 +20,12 @@ export const SystemPermissionFlag = {
   UPLOAD_FILE: 'dc6931a9-44bd-5164-a983-3db5db837f54',
   DOWNLOAD_FILE: '6edf252f-228e-5e2f-9706-7bab7a796fd3',
   SEND_EMAIL_TOOL: '19f382a8-689d-5792-a18c-737f0ce9025f',
+  CREATE_CALENDAR_EVENT_TOOL: '5b8c104e-24d3-4e89-986b-1d9208df6cf4',
   HTTP_REQUEST_TOOL: '1bf49cf1-bb8f-5eb9-809a-5f34ea79fc6a',
   CODE_INTERPRETER_TOOL: '11f31c3a-7042-54b7-a2dd-ae31dd9e9fa2',
   IMPORT_CSV: 'c4912536-a4db-5af9-85ac-be2919c24c5e',
   EXPORT_CSV: '88efced9-ca6d-5316-a695-f1b9158e7370',
   CONNECTED_ACCOUNTS: 'e5f63b2d-5369-5df6-8f32-a8bd9e79e653',
   PROFILE_INFORMATION: '7c13f23f-78d8-5e7d-8963-a7c8772fb4e8',
+  READ_PRIVATE_CHANNELS: 'a0b3ee37-a031-50ff-8092-a3653cdfeeec',
 } as const satisfies Record<PermissionFlagType, string>;

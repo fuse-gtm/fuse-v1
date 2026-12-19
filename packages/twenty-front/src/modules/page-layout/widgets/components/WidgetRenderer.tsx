@@ -1,19 +1,29 @@
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
-import { NonRecordPageWidgetRenderer } from '@/page-layout/widgets/components/NonRecordPageWidgetRenderer';
-import { RecordPageWidgetRenderer } from '@/page-layout/widgets/components/RecordPageWidgetRenderer';
+import { WidgetRendererContent } from '@/page-layout/widgets/components/WidgetRendererContent';
+import { FieldsWidgetRenderer } from '@/page-layout/widgets/fields/components/FieldsWidgetRenderer';
+import { isWidgetConfigurationOfType } from '@/side-panel/pages/page-layout/utils/isWidgetConfigurationOfType';
 import { useLayoutRenderingContext } from '@/ui/layout/contexts/LayoutRenderingContext';
-import { PageLayoutType } from '~/generated-metadata/graphql';
+import { isDefined } from 'twenty-shared/utils';
 
 type WidgetRendererProps = {
   widget: PageLayoutWidget;
 };
 
 export const WidgetRenderer = ({ widget }: WidgetRendererProps) => {
-  const { layoutType } = useLayoutRenderingContext();
+  const { targetRecordIdentifier } = useLayoutRenderingContext();
 
-  if (layoutType === PageLayoutType.RECORD_PAGE) {
-    return <RecordPageWidgetRenderer widget={widget} />;
+  if (
+    isWidgetConfigurationOfType(widget.configuration, 'FieldsConfiguration') &&
+    isDefined(targetRecordIdentifier)
+  ) {
+    return (
+      <FieldsWidgetRenderer
+        widget={widget}
+        viewId={widget.configuration.viewId ?? null}
+        objectNameSingular={targetRecordIdentifier.targetObjectNameSingular}
+      />
+    );
   }
 
-  return <NonRecordPageWidgetRenderer widget={widget} />;
+  return <WidgetRendererContent widget={widget} />;
 };

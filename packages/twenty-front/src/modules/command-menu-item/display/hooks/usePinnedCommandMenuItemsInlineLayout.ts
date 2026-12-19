@@ -1,7 +1,8 @@
 import { PINNED_COMMAND_MENU_ITEMS_GAP } from '@/command-menu-item/display/constants/PinnedCommandMenuItemsGap';
-import { commandMenuPinnedInlineLayoutState } from '@/command-menu-item/display/states/commandMenuPinnedInlineLayoutState';
+import { commandMenuPinnedInlineLayoutFamilyState } from '@/command-menu-item/display/states/commandMenuPinnedInlineLayoutFamilyState';
+import { type PinnedCommandMenuItemsLayoutKey } from '@/command-menu-item/display/types/PinnedCommandMenuItemsLayoutKey';
 import { getVisibleCommandMenuItemCountForContainerWidth } from '@/command-menu-item/display/utils/getVisibleCommandMenuItemCountForContainerWidth';
-import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
+import { useAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyState';
 import { isNumber } from '@sniptt/guards';
 import { useCallback, useMemo } from 'react';
 import { type CommandMenuItemFieldsFragment } from '~/generated-metadata/graphql';
@@ -13,51 +14,44 @@ type ElementDimensions = {
 
 type UsePinnedCommandMenuItemsInlineLayoutParams = {
   pinnedCommandMenuItems: CommandMenuItemFieldsFragment[];
+  layoutKey: PinnedCommandMenuItemsLayoutKey;
+  // Overrides the self-measured width when an ancestor already knows the space the inline buttons may take.
+  containerWidth?: number;
 };
 
 export const usePinnedCommandMenuItemsInlineLayout = ({
   pinnedCommandMenuItems,
+  layoutKey,
+  containerWidth,
 }: UsePinnedCommandMenuItemsInlineLayoutParams) => {
   const [commandMenuPinnedInlineLayout, setCommandMenuPinnedInlineLayout] =
-    useAtomState(commandMenuPinnedInlineLayoutState);
+    useAtomFamilyState(commandMenuPinnedInlineLayoutFamilyState, layoutKey);
 
-  const pinnedCommandMenuItemKeysInDisplayOrder = useMemo(
-    () => pinnedCommandMenuItems.map((item) => item.id),
-    [pinnedCommandMenuItems],
+  const effectiveContainerWidth =
+    containerWidth ?? commandMenuPinnedInlineLayout.containerWidth;
+
+  const commandMenuItemIdsInDisplayOrder = pinnedCommandMenuItems.map(
+    ({ id }) => id,
   );
-
-  const hasKnownPinnedInlineLayout = useMemo(
-    () =>
-      commandMenuPinnedInlineLayout.containerWidth > 0 &&
-      pinnedCommandMenuItemKeysInDisplayOrder.every((commandMenuItemKey) =>
-        isNumber(
-          commandMenuPinnedInlineLayout.commandMenuItemWidthsByKey[
-            commandMenuItemKey
-          ],
-        ),
+  const isLayoutKnown =
+    effectiveContainerWidth > 0 &&
+    commandMenuItemIdsInDisplayOrder.every((commandMenuItemId) =>
+      isNumber(
+        commandMenuPinnedInlineLayout.commandMenuItemWidthsByKey[
+          commandMenuItemId
+        ],
       ),
-    [commandMenuPinnedInlineLayout, pinnedCommandMenuItemKeysInDisplayOrder],
-  );
+    );
 
-  const visiblePinnedCommandMenuItemCount = useMemo(
-    () =>
-      hasKnownPinnedInlineLayout
-        ? getVisibleCommandMenuItemCountForContainerWidth({
-            commandMenuItemKeysInDisplayOrder:
-              pinnedCommandMenuItemKeysInDisplayOrder,
-            commandMenuItemWidthsByKey:
-              commandMenuPinnedInlineLayout.commandMenuItemWidthsByKey,
-            commandMenuItemsContainerWidth:
-              commandMenuPinnedInlineLayout.containerWidth,
-            commandMenuItemsGapWidth: PINNED_COMMAND_MENU_ITEMS_GAP,
-          })
-        : 0,
-    [
-      commandMenuPinnedInlineLayout,
-      hasKnownPinnedInlineLayout,
-      pinnedCommandMenuItemKeysInDisplayOrder,
-    ],
-  );
+  const visiblePinnedCommandMenuItemCount = isLayoutKnown
+    ? getVisibleCommandMenuItemCountForContainerWidth({
+        commandMenuItemKeysInDisplayOrder: commandMenuItemIdsInDisplayOrder,
+        commandMenuItemWidthsByKey:
+          commandMenuPinnedInlineLayout.commandMenuItemWidthsByKey,
+        commandMenuItemsContainerWidth: effectiveContainerWidth,
+        commandMenuItemsGapWidth: PINNED_COMMAND_MENU_ITEMS_GAP,
+      })
+    : 0;
 
   const pinnedInlineCommandMenuItems = useMemo(
     () => pinnedCommandMenuItems.slice(0, visiblePinnedCommandMenuItemCount),

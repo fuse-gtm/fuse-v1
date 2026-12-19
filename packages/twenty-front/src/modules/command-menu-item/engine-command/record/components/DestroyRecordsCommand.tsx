@@ -3,14 +3,26 @@ import { useHeadlessCommandContextApi } from '@/command-menu-item/engine-command
 import { DEFAULT_QUERY_PAGE_SIZE } from '@/object-record/constants/DefaultQueryPageSize';
 import { useIncrementalDestroyManyRecords } from '@/object-record/hooks/useIncrementalDestroyManyRecords';
 import { useRemoveSelectedRecordsFromRecordBoard } from '@/object-record/record-board/hooks/useRemoveSelectedRecordsFromRecordBoard';
-import { useResetTableRowSelection } from '@/object-record/record-table/hooks/internal/useResetTableRowSelection';
+import { PLACEHOLDER_RECORD_INDEX_ID } from '@/object-record/record-index/constants/PlaceholderRecordIndexId';
+import { useResetRecordSelection } from '@/object-record/record-selection/hooks/useResetRecordSelection';
+import { PaneContext } from '@/pane-page/contexts/PaneContext';
+import { isSplitViewOpenSelector } from '@/pane-page/states/selectors/isSplitViewOpenSelector';
 import { useSidePanelMenu } from '@/side-panel/hooks/useSidePanelMenu';
-import { t } from '@lingui/core/macro';
-import { AppPath, type RecordGqlOperationFilter } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
+import {
+  AppPath,
+  StandardObjectNameSingular,
+  type RecordGqlOperationFilter,
+} from 'twenty-shared/types';
+import { getAppPath, isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { useNavigateApp } from '~/hooks/useNavigateApp';
+import { isMatchingPathname } from '~/utils/isMatchingPathname';
+import { useLingui } from '@lingui/react/macro';
+import { useStore } from 'jotai';
+import { useContext } from 'react';
 
 export const DestroyRecordsCommand = () => {
+  const { t } = useLingui();
   const {
     recordIndexId,
     objectMetadataItem,
@@ -19,20 +31,26 @@ export const DestroyRecordsCommand = () => {
     isInSidePanel,
   } = useHeadlessCommandContextApi();
 
-  if (!isDefined(recordIndexId) || !isDefined(objectMetadataItem)) {
+  if (!isDefined(objectMetadataItem)) {
     throw new Error(
-      'Record index ID and object metadata are required to destroy records',
+      doNotTranslate('Object metadata is required to destroy records'),
     );
   }
 
   const isSingleRecord = selectedRecords.length === 1;
 
   const navigateApp = useNavigateApp();
+  const pane = useContext(PaneContext);
+  const store = useStore();
   const { closeSidePanelMenu } = useSidePanelMenu();
 
-  const { resetTableRowSelection } = useResetTableRowSelection(recordIndexId);
+  const { resetRecordSelection } = useResetRecordSelection(
+    recordIndexId ?? PLACEHOLDER_RECORD_INDEX_ID,
+  );
   const { removeSelectedRecordsFromRecordBoard } =
-    useRemoveSelectedRecordsFromRecordBoard(recordIndexId);
+    useRemoveSelectedRecordsFromRecordBoard(
+      recordIndexId ?? PLACEHOLDER_RECORD_INDEX_ID,
+    );
 
   const noMatchFilter: RecordGqlOperationFilter = { id: { in: [] } };
 
@@ -53,26 +71,57 @@ export const DestroyRecordsCommand = () => {
   });
 
   const handleExecute = async () => {
-    removeSelectedRecordsFromRecordBoard();
-    resetTableRowSelection();
+    if (isDefined(recordIndexId)) {
+      removeSelectedRecordsFromRecordBoard();
+      resetRecordSelection();
+    }
 
     if (!isDefined(graphqlFilter)) {
-      throw new Error('Cannot destroy records without a valid filter');
+      throw new Error(t`Cannot destroy records without a valid filter`);
+    }
+
+    if (!isSingleRecord || isInSidePanel) {
+      closeSidePanelMenu();
     }
 
     await incrementalDestroyManyRecords();
 
-    if (!isSingleRecord) {
+    // The chat page moves on to another chat by itself once its chat is gone
+    if (
+      !isSingleRecord ||
+      isInSidePanel ||
+      objectMetadataItem.nameSingular === StandardObjectNameSingular.InboxThread
+    ) {
       return;
     }
 
-    if (isInSidePanel) {
-      closeSidePanelMenu();
-      return;
-    }
-
-    navigateApp(AppPath.RecordIndexPage, {
+    const recordIndexPathParams = {
       objectNamePlural: objectMetadataItem.namePlural,
+    };
+
+    if (!isDefined(pane) || !store.get(isSplitViewOpenSelector.atom)) {
+      navigateApp(AppPath.RecordIndexPage, recordIndexPathParams);
+
+      return;
+    }
+
+    const paneLocation = pane.getLocation();
+    const isDestroyedRecordPage =
+      isDefined(paneLocation) &&
+      isMatchingPathname(paneLocation.pathname, AppPath.RecordShowPage);
+
+    if (!isDestroyedRecordPage) {
+      return;
+    }
+
+    if (pane.panePosition === 'second') {
+      pane.closeSecondPane();
+
+      return;
+    }
+
+    pane.openInSamePane({
+      to: getAppPath(AppPath.RecordIndexPage, recordIndexPathParams),
     });
   };
 

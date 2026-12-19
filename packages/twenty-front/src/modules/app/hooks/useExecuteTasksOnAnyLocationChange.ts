@@ -1,3 +1,4 @@
+import { isEditedDashboardShownAtPathname } from '@/app/utils/isEditedDashboardShownAtPathname';
 import { isLayoutCustomizationModeEnabledState } from '@/layout-customization/states/isLayoutCustomizationModeEnabledState';
 import { currentPageLayoutIdState } from '@/page-layout/states/currentPageLayoutIdState';
 import { fieldsWidgetEditorModeDraftComponentState } from '@/page-layout/states/fieldsWidgetEditorModeDraftComponentState';
@@ -14,9 +15,11 @@ import { pageLayoutEditingWidgetIdComponentState } from '@/page-layout/states/pa
 import { pageLayoutIsInitializedComponentState } from '@/page-layout/states/pageLayoutIsInitializedComponentState';
 import { pageLayoutPersistedComponentState } from '@/page-layout/states/pageLayoutPersistedComponentState';
 import { convertPageLayoutToTabLayouts } from '@/page-layout/utils/convertPageLayoutToTabLayouts';
+import { toDraftPageLayout } from '@/page-layout/utils/toDraftPageLayout';
 import { useCloseAnyOpenDropdown } from '@/ui/layout/dropdown/hooks/useCloseAnyOpenDropdown';
 import { useStore } from 'jotai';
 import { useCallback } from 'react';
+import { type Path } from 'react-router-dom';
 import { isDefined } from 'twenty-shared/utils';
 
 export const useExecuteTasksOnAnyLocationChange = () => {
@@ -38,13 +41,7 @@ export const useExecuteTasksOnAnyLocationChange = () => {
           pageLayoutDraftComponentState.atomFamily({
             instanceId: pageLayoutId,
           }),
-          {
-            id: pageLayoutPersisted.id,
-            name: pageLayoutPersisted.name,
-            type: pageLayoutPersisted.type,
-            objectMetadataId: pageLayoutPersisted.objectMetadataId,
-            tabs: pageLayoutPersisted.tabs,
-          },
+          toDraftPageLayout(pageLayoutPersisted),
         );
 
         const tabLayouts = convertPageLayoutToTabLayouts(pageLayoutPersisted);
@@ -130,21 +127,24 @@ export const useExecuteTasksOnAnyLocationChange = () => {
     }
   }, [store]);
 
-  /**
-   * Be careful to put idempotent tasks here.
-   *
-   * Because it might be called multiple times.
-   */
-  const executeTasksOnAnyLocationChange = () => {
+  // Tasks here must be idempotent: this can run several times per location change.
+  const executeTasksOnAnyLocationChange = ({
+    pathname,
+  }: Pick<Path, 'pathname'>) => {
     closeAnyOpenDropdown();
 
     const isLayoutCustomizationModeEnabled = store.get(
       isLayoutCustomizationModeEnabledState.atom,
     );
 
-    if (!isLayoutCustomizationModeEnabled) {
-      resetPageLayoutEditMode();
+    if (
+      isLayoutCustomizationModeEnabled ||
+      isEditedDashboardShownAtPathname({ pathname, store })
+    ) {
+      return;
     }
+
+    resetPageLayoutEditMode();
   };
 
   return { executeTasksOnAnyLocationChange };

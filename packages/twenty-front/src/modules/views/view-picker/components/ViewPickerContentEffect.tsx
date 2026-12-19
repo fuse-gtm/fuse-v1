@@ -7,7 +7,7 @@ import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/use
 import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
 import { viewsFromObjectMetadataItemFamilySelector } from '@/views/states/selectors/viewsFromObjectMetadataItemFamilySelector';
-import { viewTypeIconMapping } from '@/views/types/ViewType';
+import { viewTypeIconKeyMapping } from '@/views/types/ViewType';
 import { useGetAvailableFieldsForCalendar } from '@/views/view-picker/hooks/useGetAvailableFieldsForCalendar';
 import { useGetAvailableFieldsToGroupRecordsBy } from '@/views/view-picker/hooks/useGetAvailableFieldsToGroupRecordsBy';
 import { useViewPickerMode } from '@/views/view-picker/hooks/useViewPickerMode';
@@ -19,12 +19,9 @@ import { viewPickerMainGroupByFieldMetadataIdComponentState } from '@/views/view
 import { viewPickerReferenceViewIdComponentState } from '@/views/view-picker/states/viewPickerReferenceViewIdComponentState';
 import { viewPickerSelectedIconComponentState } from '@/views/view-picker/states/viewPickerSelectedIconComponentState';
 import { viewPickerTypeComponentState } from '@/views/view-picker/states/viewPickerTypeComponentState';
-import { viewPickerVisibilityComponentState } from '@/views/view-picker/states/viewPickerVisibilityComponentState';
+import { viewPickerIsPrivateComponentState } from '@/views/view-picker/states/viewPickerIsPrivateComponentState';
 import { isDefined } from 'twenty-shared/utils';
-import {
-  ViewVisibility,
-  PermissionFlagType,
-} from '~/generated-metadata/graphql';
+import { PermissionFlagType } from '~/generated-metadata/graphql';
 
 export const ViewPickerContentEffect = () => {
   const setViewPickerSelectedIcon = useSetAtomComponentState(
@@ -33,8 +30,8 @@ export const ViewPickerContentEffect = () => {
   const setViewPickerInputName = useSetAtomComponentState(
     viewPickerInputNameComponentState,
   );
-  const setViewPickerVisibility = useSetAtomComponentState(
-    viewPickerVisibilityComponentState,
+  const setViewPickerIsPrivate = useSetAtomComponentState(
+    viewPickerIsPrivateComponentState,
   );
   const { viewPickerMode } = useViewPickerMode();
 
@@ -43,10 +40,9 @@ export const ViewPickerContentEffect = () => {
     setViewPickerMainGroupByFieldMetadataId,
   ] = useAtomComponentState(viewPickerMainGroupByFieldMetadataIdComponentState);
 
-  const [
-    viewPickerCalendarFieldMetadataId,
-    setViewPickerCalendarFieldMetadataId,
-  ] = useAtomComponentState(viewPickerCalendarFieldMetadataIdComponentState);
+  const setViewPickerCalendarFieldMetadataId = useSetAtomComponentState(
+    viewPickerCalendarFieldMetadataIdComponentState,
+  );
 
   const [viewPickerType, setViewPickerType] = useAtomComponentState(
     viewPickerTypeComponentState,
@@ -85,31 +81,43 @@ export const ViewPickerContentEffect = () => {
       !viewPickerIsPersisting &&
       !viewPickerIsDirty
     ) {
-      const defaultIcon =
-        viewTypeIconMapping(viewPickerType).displayName ?? 'IconTable';
+      const defaultIcon = viewTypeIconKeyMapping(viewPickerType);
 
       if (viewPickerMode === 'create-empty') {
         setViewPickerSelectedIcon(defaultIcon);
       } else {
         setViewPickerSelectedIcon(referenceView.icon);
       }
-      setViewPickerVisibility(
-        hasViewPermission ? referenceView.visibility : ViewVisibility.UNLISTED,
+      setViewPickerIsPrivate(
+        hasViewPermission ? referenceView.isPrivate : true,
       );
       setViewPickerInputName(referenceView.name);
       setViewPickerType(referenceView.type);
+
+      const calendarFieldMetadataId =
+        isDefined(referenceView.calendarFieldMetadataId) &&
+        availableFieldsForCalendar.some(
+          (fieldMetadataItem) =>
+            fieldMetadataItem.id === referenceView.calendarFieldMetadataId,
+        )
+          ? referenceView.calendarFieldMetadataId
+          : (availableFieldsForCalendar[0]?.id ?? '');
+
+      setViewPickerCalendarFieldMetadataId(calendarFieldMetadataId);
     }
   }, [
     referenceView,
     setViewPickerInputName,
     setViewPickerSelectedIcon,
     setViewPickerType,
-    setViewPickerVisibility,
+    setViewPickerCalendarFieldMetadataId,
+    setViewPickerIsPrivate,
     viewPickerIsPersisting,
     viewPickerIsDirty,
     viewPickerMode,
     viewPickerType,
     hasViewPermission,
+    availableFieldsForCalendar,
   ]);
 
   useEffect(() => {
@@ -125,26 +133,11 @@ export const ViewPickerContentEffect = () => {
           : availableFieldsForGrouping[0].id,
       );
     }
-    if (
-      isDefined(referenceView) &&
-      availableFieldsForCalendar.length > 0 &&
-      viewPickerCalendarFieldMetadataId === ''
-    ) {
-      setViewPickerCalendarFieldMetadataId(
-        isDefined(referenceView.calendarFieldMetadataId) &&
-          referenceView.calendarFieldMetadataId !== ''
-          ? referenceView.calendarFieldMetadataId
-          : availableFieldsForCalendar[0].id,
-      );
-    }
   }, [
     referenceView,
     availableFieldsForGrouping,
     viewPickerMainGroupByFieldMetadataId,
     setViewPickerMainGroupByFieldMetadataId,
-    availableFieldsForCalendar,
-    viewPickerCalendarFieldMetadataId,
-    setViewPickerCalendarFieldMetadataId,
   ]);
 
   return <></>;

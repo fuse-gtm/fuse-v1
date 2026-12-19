@@ -3,15 +3,19 @@ import {
   type GlobalAvailability,
   type SingleRecordAvailability,
   type workflowAiAgentActionSchema,
+  type workflowClassifyActionSchema,
   type workflowCodeActionSchema,
+  type workflowCreateCalendarEventActionSchema,
   type workflowCreateRecordActionSchema,
   type workflowCronTriggerSchema,
   type workflowDatabaseEventTriggerSchema,
   type workflowDelayActionSchema,
+  type workflowWaitForEventActionSchema,
   type workflowDeleteRecordActionSchema,
   type workflowDraftEmailActionSchema,
   type workflowEmptyActionSchema,
   type workflowFilterActionSchema,
+  type recordSortSchema,
   type workflowFindRecordsActionSchema,
   type workflowFormActionSchema,
   type workflowHttpRequestActionSchema,
@@ -19,15 +23,19 @@ import {
   type workflowIteratorActionSchema,
   type workflowLogicFunctionActionSchema,
   type workflowManualTriggerSchema,
+  type workflowMcpToolActionSchema,
+  type workflowPickRecordActionSchema,
   type workflowRunSchema,
   type workflowRunStateSchema,
   type workflowRunStatusSchema,
   type workflowRunStepStatusSchema,
+  type workflowSendChatMessageActionSchema,
   type workflowSendEmailActionSchema,
   type workflowTriggerSchema,
   type workflowUpdateRecordActionSchema,
   type workflowUpsertRecordActionSchema,
   type workflowWebhookTriggerSchema,
+  type workflowAppEventTriggerSchema,
 } from 'twenty-shared/workflow';
 import { type z } from 'zod';
 
@@ -35,11 +43,18 @@ export type WorkflowCodeAction = z.infer<typeof workflowCodeActionSchema>;
 export type WorkflowLogicFunctionAction = z.infer<
   typeof workflowLogicFunctionActionSchema
 >;
+export type WorkflowMcpToolAction = z.infer<typeof workflowMcpToolActionSchema>;
 export type WorkflowSendEmailAction = z.infer<
   typeof workflowSendEmailActionSchema
 >;
 export type WorkflowDraftEmailAction = z.infer<
   typeof workflowDraftEmailActionSchema
+>;
+export type WorkflowSendChatMessageAction = z.infer<
+  typeof workflowSendChatMessageActionSchema
+>;
+export type WorkflowCreateCalendarEventAction = z.infer<
+  typeof workflowCreateCalendarEventActionSchema
 >;
 export type WorkflowCreateRecordAction = z.infer<
   typeof workflowCreateRecordActionSchema
@@ -56,7 +71,14 @@ export type WorkflowUpsertRecordAction = z.infer<
 export type WorkflowFindRecordsAction = z.infer<
   typeof workflowFindRecordsActionSchema
 >;
+export type WorkflowRecordSort = z.infer<typeof recordSortSchema>;
+export type WorkflowPickRecordAction = z.infer<
+  typeof workflowPickRecordActionSchema
+>;
 export type WorkflowDelayAction = z.infer<typeof workflowDelayActionSchema>;
+export type WorkflowWaitForEventAction = z.infer<
+  typeof workflowWaitForEventActionSchema
+>;
 export type WorkflowFilterAction = z.infer<typeof workflowFilterActionSchema>;
 export type WorkflowFormAction = z.infer<typeof workflowFormActionSchema>;
 export type WorkflowIfElseAction = z.infer<typeof workflowIfElseActionSchema>;
@@ -67,25 +89,34 @@ export type WorkflowIteratorAction = z.infer<
   typeof workflowIteratorActionSchema
 >;
 export type WorkflowAiAgentAction = z.infer<typeof workflowAiAgentActionSchema>;
+export type WorkflowClassifyAction = z.infer<
+  typeof workflowClassifyActionSchema
+>;
 export type WorkflowEmptyAction = z.infer<typeof workflowEmptyActionSchema>;
 
 export type WorkflowAction =
   | WorkflowCodeAction
   | WorkflowLogicFunctionAction
+  | WorkflowMcpToolAction
   | WorkflowSendEmailAction
   | WorkflowDraftEmailAction
+  | WorkflowSendChatMessageAction
+  | WorkflowCreateCalendarEventAction
   | WorkflowCreateRecordAction
   | WorkflowUpdateRecordAction
   | WorkflowDeleteRecordAction
   | WorkflowUpsertRecordAction
   | WorkflowFindRecordsAction
+  | WorkflowPickRecordAction
   | WorkflowFilterAction
   | WorkflowIfElseAction
   | WorkflowFormAction
   | WorkflowHttpRequestAction
   | WorkflowAiAgentAction
+  | WorkflowClassifyAction
   | WorkflowIteratorAction
   | WorkflowDelayAction
+  | WorkflowWaitForEventAction
   | WorkflowEmptyAction;
 
 export type WorkflowActionType = WorkflowAction['type'];
@@ -98,6 +129,9 @@ export type WorkflowManualTrigger = z.infer<typeof workflowManualTriggerSchema>;
 export type WorkflowCronTrigger = z.infer<typeof workflowCronTriggerSchema>;
 export type WorkflowWebhookTrigger = z.infer<
   typeof workflowWebhookTriggerSchema
+>;
+export type WorkflowAppEventTrigger = z.infer<
+  typeof workflowAppEventTriggerSchema
 >;
 
 export type WorkflowManualTriggerSettings = WorkflowManualTrigger['settings'];
@@ -153,7 +187,7 @@ export type Workflow = {
   versions: Array<
     Pick<WorkflowVersion, 'id' | 'status' | 'name' | 'createdAt'>
   >;
-  lastPublishedVersionId: string;
+  lastPublishedVersionId: string | null;
   statuses: Array<WorkflowStatus> | null;
 };
 

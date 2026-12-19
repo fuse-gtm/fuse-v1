@@ -1,6 +1,7 @@
-import { AppChip } from '@/applications/components/AppChip';
+import { ListItemButton } from 'twenty-ui/components/navigation';
+import { AppMenuItemIcon } from '@/applications/components/AppMenuItemIcon';
 import { useApplicationChipData } from '@/applications/hooks/useApplicationChipData';
-import { MenuItem } from 'twenty-ui/navigation';
+import { type ReactNode } from 'react';
 
 type AppMenuItemProps = {
   applicationId?: string | null;
@@ -8,6 +9,7 @@ type AppMenuItemProps = {
   onClick?: () => void;
   focused?: boolean;
   disabled?: boolean;
+  RightComponent?: ReactNode;
 };
 
 export const AppMenuItem = ({
@@ -16,22 +18,22 @@ export const AppMenuItem = ({
   onClick,
   focused,
   disabled,
+  RightComponent,
 }: AppMenuItemProps) => {
   const { applicationChipData } = useApplicationChipData({
     applicationId,
   });
 
   return (
-    <MenuItem
-      withIconContainer={true}
-      LeftIcon={() => (
-        <AppChip applicationId={applicationId} size={'md'} chipOnly />
-      )}
-      text={text}
-      contextualText={applicationChipData.name}
+    <ListItemButton
+      startIcon={<AppMenuItemIcon applicationId={applicationId} />}
+      description={applicationChipData.name}
       onClick={onClick}
       focused={focused}
       disabled={disabled}
-    />
+      endIcon={RightComponent}
+    >
+      {text}
+    </ListItemButton>
   );
 };

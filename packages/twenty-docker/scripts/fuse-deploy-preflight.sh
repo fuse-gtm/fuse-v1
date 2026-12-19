@@ -250,14 +250,8 @@ if [ "$STRICT_SOVEREIGNTY_MODE" = "true" ] && [ "$MODE" = "prod" ]; then
   require_strict_value IS_CONFIG_VARIABLES_IN_DB_ENABLED false
   require_strict_value TELEMETRY_ENABLED false
   require_strict_value ANALYTICS_ENABLED false
-  require_strict_value AI_TELEMETRY_ENABLED false
   require_strict_value ALLOW_REQUESTS_TO_TWENTY_ICONS false
-  require_strict_value COMPANY_ENRICHMENT_ENABLED false
-  require_strict_value COMPANY_ENRICHMENT_PROVIDER none
-  require_strict_value MARKETPLACE_REMOTE_FETCH_ENABLED false
-  require_strict_value ADMIN_VERSION_CHECK_ENABLED false
-  require_strict_value HELP_CENTER_SEARCH_ENABLED false
-  require_strict_value HELP_CENTER_SEARCH_PROVIDER none
+  require_strict_value MARKETPLACE_CATALOG_SYNC_CRON_ENABLED false
   require_strict_value SUPPORT_DRIVER none
 fi
 

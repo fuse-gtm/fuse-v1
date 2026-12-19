@@ -1,197 +1,124 @@
-import { Logger } from '@nestjs/common';
-import { Test, type TestingModule } from '@nestjs/testing';
+import { Test } from '@nestjs/testing';
+
+import { ConnectedAccountProvider } from 'twenty-shared/types';
 
 import {
-  ConnectedAccountProvider,
-  MessageParticipantRole,
-} from 'twenty-shared/types';
-
-import {
-  microsoftGraphBatchWithHtmlMessagesResponse,
-  microsoftGraphBatchWithTwoMessagesResponse,
-} from 'src/modules/messaging/message-import-manager/drivers/microsoft/mocks/microsoft-api-examples';
+  MessageImportDriverException,
+  MessageImportDriverExceptionCode,
+} from 'src/modules/messaging/message-import-manager/drivers/exceptions/message-import-driver.exception';
 import { MicrosoftFetchByBatchService } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-fetch-by-batch.service';
-import { type MicrosoftGraphBatchResponse } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-get-messages.interface';
 import { MicrosoftGetMessagesService } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-get-messages.service';
 import { MicrosoftMessagesImportErrorHandler } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-messages-import-error-handler.service';
+import { MicrosoftNetworkErrorHandler } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-network-error-handler.service';
 
-describe('Microsoft get messages service', () => {
-  let service: MicrosoftGetMessagesService;
+describe('MicrosoftGetMessagesService', () => {
+  it.each(['Retry-After', 'retry-after'])(
+    'should back off until the %s of a throttled batch request',
+    async (retryAfterHeader) => {
+      const module = await Test.createTestingModule({
+        providers: [
+          MicrosoftGetMessagesService,
+          MicrosoftMessagesImportErrorHandler,
+          MicrosoftNetworkErrorHandler,
+          {
+            provide: MicrosoftFetchByBatchService,
+            useValue: {
+              fetchAllByBatches: jest.fn().mockResolvedValue({
+                messageIdsByBatch: [['message-id']],
+                batchResponses: [
+                  {
+                    responses: [
+                      {
+                        id: '1',
+                        status: 429,
+                        headers: { [retryAfterHeader]: '120' },
+                        body: {
+                          error: {
+                            code: 'ApplicationThrottled',
+                            message:
+                              'Application is over its MailboxConcurrency limit.',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      }).compile();
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+      const error = await module
+        .get(MicrosoftGetMessagesService)
+        .getMessages(['message-id'], {
+          id: 'connected-account-id',
+          provider: ConnectedAccountProvider.MICROSOFT,
+          handle: 'user@example.com',
+          handleAliases: null,
+        })
+        .catch((caughtError: unknown) => caughtError);
+
+      expect(error).toBeInstanceOf(MessageImportDriverException);
+      expect((error as MessageImportDriverException).code).toBe(
+        MessageImportDriverExceptionCode.TEMPORARY_ERROR,
+      );
+      expect(
+        (error as MessageImportDriverException).throttleRetryAfter?.getTime(),
+      ).toBeGreaterThan(Date.now() + 119 * 1000);
+    },
+  );
+
+  it('should back off for the longest Retry-After when several batch requests are throttled', async () => {
+    const throttledResponse = (id: string, retryAfter: string) => ({
+      id,
+      status: 429,
+      headers: { 'Retry-After': retryAfter },
+      body: {
+        error: {
+          code: 'ApplicationThrottled',
+          message: 'Application is over its MailboxConcurrency limit.',
+        },
+      },
+    });
+
+    const module = await Test.createTestingModule({
       providers: [
         MicrosoftGetMessagesService,
-        {
-          provide: MicrosoftMessagesImportErrorHandler,
-          useValue: { handleError: jest.fn() },
-        },
+        MicrosoftMessagesImportErrorHandler,
+        MicrosoftNetworkErrorHandler,
         {
           provide: MicrosoftFetchByBatchService,
-          useValue: { fetchAllByBatches: jest.fn() },
-        },
-        {
-          provide: Logger,
-          useValue: { log: jest.fn(), error: jest.fn() },
+          useValue: {
+            fetchAllByBatches: jest.fn().mockResolvedValue({
+              messageIdsByBatch: [['first-message-id', 'second-message-id']],
+              batchResponses: [
+                {
+                  responses: [
+                    throttledResponse('1', '60'),
+                    throttledResponse('2', '3600'),
+                  ],
+                },
+              ],
+            }),
+          },
         },
       ],
     }).compile();
 
-    service = module.get<MicrosoftGetMessagesService>(
-      MicrosoftGetMessagesService,
-    );
-  });
+    const error = await module
+      .get(MicrosoftGetMessagesService)
+      .getMessages(['first-message-id', 'second-message-id'], {
+        id: 'connected-account-id',
+        provider: ConnectedAccountProvider.MICROSOFT,
+        handle: 'user@example.com',
+        handleAliases: null,
+      })
+      .catch((caughtError: unknown) => caughtError);
 
-  afterEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('Should be defined', () => {
-    expect(service).toBeDefined();
-  });
-
-  it('Should format batch responses as messages', () => {
-    const batchResponses: MicrosoftGraphBatchResponse[] =
-      microsoftGraphBatchWithTwoMessagesResponse;
-    const connectedAccount = {
-      id: 'connected-account-id',
-      provider: ConnectedAccountProvider.MICROSOFT,
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      handle: 'John.l@outlook.fr',
-      handleAliases: [] as string[],
-      workspaceId: 'workspace-id',
-    };
-    const messages = service.formatBatchResponsesAsMessages(
-      batchResponses,
-      connectedAccount,
-    );
-
-    expect(messages).toHaveLength(2);
-
-    const responseExample1 =
-      microsoftGraphBatchWithTwoMessagesResponse[0].responses[0];
-
+    expect(error).toBeInstanceOf(MessageImportDriverException);
     expect(
-      messages.find(
-        (message) =>
-          message.externalId ===
-          'AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0AGnUPtcQC-Eiwmc39SmMpPgAAAiVYkAAA',
-      ),
-    ).toStrictEqual({
-      externalId:
-        'AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0AGnUPtcQC-Eiwmc39SmMpPgAAAiVYkAAA',
-      subject: responseExample1.body.subject,
-      receivedAt: new Date(responseExample1.body.receivedDateTime),
-      text: responseExample1.body.body.content,
-      headerMessageId: responseExample1.body.internetMessageId,
-      messageThreadExternalId: responseExample1.body.conversationId,
-      direction: 'OUTGOING',
-      participants: [
-        {
-          displayName: 'John l',
-          handle: 'john.l@outlook.fr',
-          role: MessageParticipantRole.FROM,
-        },
-        {
-          displayName: 'Walker',
-          handle: 'walker@felixacme.onmicrosoft.com',
-          role: MessageParticipantRole.TO,
-        },
-      ],
-      attachments: [],
-      messageFolderExternalIds: responseExample1.body.parentFolderId
-        ? [responseExample1.body.parentFolderId]
-        : [],
-    });
-
-    const responseExample2 =
-      microsoftGraphBatchWithTwoMessagesResponse[0].responses[1];
-
-    expect(
-      messages.filter(
-        (message) =>
-          message.externalId ===
-          'AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0AGnUPtcQC-Eiwmc39SmMpPgAAA8ZAfgAA',
-      )[0],
-    ).toStrictEqual({
-      externalId:
-        'AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0AGnUPtcQC-Eiwmc39SmMpPgAAA8ZAfgAA',
-      subject: responseExample2.body.subject,
-      receivedAt: new Date(responseExample2.body.receivedDateTime),
-      text: responseExample2.body.body.content,
-      headerMessageId: responseExample2.body.internetMessageId,
-      messageThreadExternalId: responseExample2.body.conversationId,
-      direction: 'INCOMING',
-      participants: [
-        {
-          displayName: 'Microsoft',
-          handle: 'microsoft-noreply@microsoft.com',
-          role: MessageParticipantRole.FROM,
-        },
-        {
-          displayName: 'Walker',
-          handle: 'walker@felixacme.onmicrosoft.com',
-          role: MessageParticipantRole.TO,
-        },
-        {
-          displayName: 'Antoine',
-          handle: 'antoine@gmail.com',
-          role: MessageParticipantRole.CC,
-        },
-        {
-          displayName: 'Cyril@acme2.com',
-          handle: 'cyril@acme2.com',
-          role: MessageParticipantRole.CC,
-        },
-      ],
-      attachments: [],
-      messageFolderExternalIds: responseExample2.body.parentFolderId
-        ? [responseExample2.body.parentFolderId]
-        : [],
-    });
-  });
-
-  it('Should convert html responses to text', () => {
-    const batchResponses: MicrosoftGraphBatchResponse[] =
-      microsoftGraphBatchWithHtmlMessagesResponse;
-    const connectedAccount = {
-      id: 'connected-account-id',
-      provider: ConnectedAccountProvider.MICROSOFT,
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      handle: 'John.l@outlook.fr',
-      handleAliases: [] as string[],
-      workspaceId: 'workspace-id',
-    };
-    const messages = service.formatBatchResponsesAsMessages(
-      batchResponses,
-      connectedAccount,
-    );
-
-    const responseExample =
-      microsoftGraphBatchWithHtmlMessagesResponse[0].responses[0];
-
-    expect(messages[0]).toStrictEqual({
-      externalId: responseExample.body.id,
-      subject: responseExample.body.subject,
-      receivedAt: new Date(responseExample.body.receivedDateTime),
-      text: 'test 4',
-      headerMessageId: responseExample.body.internetMessageId,
-      messageThreadExternalId: responseExample.body.conversationId,
-      direction: 'OUTGOING',
-      participants: [
-        {
-          displayName: responseExample.body.sender.emailAddress.name,
-          handle:
-            responseExample.body.sender.emailAddress.address.toLowerCase(),
-          role: MessageParticipantRole.FROM,
-        },
-      ],
-      attachments: [],
-      messageFolderExternalIds: responseExample.body.parentFolderId
-        ? [responseExample.body.parentFolderId]
-        : [],
-    });
+      (error as MessageImportDriverException).throttleRetryAfter?.getTime(),
+    ).toBeGreaterThan(Date.now() + 3599 * 1000);
   });
 });

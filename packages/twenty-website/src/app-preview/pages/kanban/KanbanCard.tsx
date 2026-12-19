@@ -8,10 +8,10 @@ import {
   IconStar,
   IconUser,
   IconUserCircle,
-} from '@tabler/icons-react';
+  RatingStar,
+} from '@/icons';
 import { type ComponentType, type ReactNode } from 'react';
 
-import { RatingStar } from '@/icons';
 import { EASING } from '@/tokens';
 import { THEME_LIGHT } from 'twenty-ui/theme';
 import { previewFontSize } from '@/app-preview/preview-font-size';
@@ -147,7 +147,7 @@ const FieldValueWrap = styled.div`
 
 const FieldText = styled.span`
   color: ${THEME_LIGHT.font.color.primary};
-  font-family: ${THEME_LIGHT.font.family};
+  font-family: var(--font-product), sans-serif;
   font-size: ${previewFontSize(THEME_LIGHT.font.size.md)};
   font-weight: ${THEME_LIGHT.font.weight.regular};
   line-height: 1.4;

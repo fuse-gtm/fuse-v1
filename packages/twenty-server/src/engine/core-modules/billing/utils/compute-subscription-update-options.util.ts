@@ -9,15 +9,21 @@ import {
 
 export const computeSubscriptionUpdateOptions = (
   subscriptionUpdate: SubscriptionUpdate,
+  context?: {
+    isQuantityIncrease?: boolean;
+    isTrialing?: boolean;
+    isSendInvoice?: boolean;
+  },
 ): {
   proration: Stripe.SubscriptionUpdateParams.ProrationBehavior;
   metadata?: Record<string, string>;
   anchor?: Stripe.SubscriptionUpdateParams.BillingCycleAnchor;
+  paymentBehavior?: Stripe.SubscriptionUpdateParams.PaymentBehavior;
 } => {
   switch (subscriptionUpdate.type) {
     case SubscriptionUpdateType.PLAN:
       return {
-        proration: 'always_invoice',
+        proration: context?.isTrialing ? 'none' : 'always_invoice',
         metadata: {
           plan: subscriptionUpdate.newPlan,
         },
@@ -27,14 +33,32 @@ export const computeSubscriptionUpdateOptions = (
         proration: 'none',
       };
     case SubscriptionUpdateType.INTERVAL:
+      return context?.isTrialing
+        ? {
+            proration: 'none',
+          }
+        : {
+            proration: 'create_prorations',
+            anchor: 'now',
+          };
+    case SubscriptionUpdateType.QUANTITIES:
+    case SubscriptionUpdateType.APPLICATIONS: {
+      const shouldInvoiceImmediately =
+        context?.isQuantityIncrease && !context?.isSendInvoice;
+
+      if (!shouldInvoiceImmediately) {
+        return { proration: 'create_prorations' };
+      }
+
+      if (subscriptionUpdate.type === SubscriptionUpdateType.QUANTITIES) {
+        return { proration: 'always_invoice' };
+      }
+
       return {
-        proration: 'create_prorations',
-        anchor: 'now',
+        proration: 'always_invoice',
+        paymentBehavior: 'error_if_incomplete',
       };
-    case SubscriptionUpdateType.SEATS:
-      return {
-        proration: 'create_prorations',
-      };
+    }
     default:
       return assertUnreachable(
         subscriptionUpdate,

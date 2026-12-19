@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { validatePartnerAppSpec } from 'twenty-shared/application';
+import { validatePartnerAppSpec } from 'twenty-shared/application/validatePartnerAppSpec';
 import { fuseAgencyPartnerProgramSpec } from 'src/partner-app-spec';
 
 const result = validatePartnerAppSpec(fuseAgencyPartnerProgramSpec);

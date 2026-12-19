@@ -16,6 +16,16 @@ const ALLOWED_RESPONSE_HEADERS = new Set([
   'retry-after',
 ]);
 
+const ROUTE_RESPONSE_SANDBOX_POLICY = [
+  'sandbox',
+  'allow-scripts',
+  'allow-forms',
+  'allow-popups',
+  'allow-popups-to-escape-sandbox',
+  'allow-modals',
+  'allow-downloads',
+].join(' ');
+
 export const buildRouteTriggerResponse = (
   data: unknown,
 ): RouteTriggerResponse => {
@@ -33,14 +43,24 @@ export const buildRouteTriggerResponse = (
 export const sendRouteTriggerResponse = (
   response: Response,
   { statusCode, headers, body }: RouteTriggerResponse,
+  {
+    allowAllHeaders = false,
+    sandboxDocument = true,
+  }: { allowAllHeaders?: boolean; sandboxDocument?: boolean } = {},
 ) => {
   response.status(statusCode);
 
   for (const [key, value] of Object.entries(headers)) {
-    if (ALLOWED_RESPONSE_HEADERS.has(key.toLowerCase())) {
+    if (allowAllHeaders || ALLOWED_RESPONSE_HEADERS.has(key.toLowerCase())) {
       response.setHeader(key, value);
     }
   }
+
+  if (sandboxDocument) {
+    response.append('Content-Security-Policy', ROUTE_RESPONSE_SANDBOX_POLICY);
+  }
+
+  response.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (!isDefined(body)) {
     response.send();

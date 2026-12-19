@@ -7,8 +7,10 @@ export const MARKETPLACE_APP_FRAGMENT = gql`
     description
     author
     category
-    logo
+    logoUrl
+    connectUrl
     sourcePackage
-    isFeatured
+    isListed
+    hasMcpServers
   }
 `;

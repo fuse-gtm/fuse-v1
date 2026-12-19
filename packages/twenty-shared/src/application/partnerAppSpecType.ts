@@ -1,16 +1,24 @@
-import { type AgentManifest } from '@/application/agentManifestType';
-import { type ApplicationManifest } from '@/application/applicationType';
 import { type ApplicationVariables } from '@/application/applicationVariablesType';
-import { type FieldManifest } from '@/application/fieldManifestType';
-import { type FrontComponentManifest } from '@/application/frontComponentManifestType';
-import { type LogicFunctionManifest } from '@/application/logicFunctionManifestType';
-import { type NavigationMenuItemManifest } from '@/application/navigationMenuItemManifestType';
-import { type ObjectManifest } from '@/application/objectManifestType';
-import { type PageLayoutManifest } from '@/application/pageLayoutManifestType';
-import { type RoleManifest } from '@/application/roleManifestType';
-import { type SkillManifest } from '@/application/skillManifestType';
 import { type SyncableEntityOptions } from '@/application/syncableEntityOptionsType';
-import { type ViewManifest } from '@/application/viewManifestType';
+
+// Specs reference the entities by ID before the SDK has built their manifests.
+type PartnerAppDefinition = SyncableEntityOptions & {
+  displayName: string;
+  description: string;
+  defaultRoleUniversalIdentifier: string;
+  applicationVariables?: ApplicationVariables;
+  packageJsonChecksum: string | null;
+  yarnLockChecksum: string | null;
+};
+
+type PartnerLogicFunction = SyncableEntityOptions & {
+  name: string;
+  sourceHandlerPath: string;
+  builtHandlerPath: string;
+  builtHandlerChecksum: string | null;
+  handlerName: string;
+  toolInputSchema: Record<string, unknown>;
+};
 
 export const FUSE_PARTNER_TYPES = [
   'agency',
@@ -57,10 +65,10 @@ export type PartnerAppSpecTaxonomy = {
 
 export type PartnerAppStandardObjectExtension = {
   objectUniversalIdentifier: string;
-  fields?: FieldManifest[];
-  views?: ViewManifest[];
-  pageLayouts?: PageLayoutManifest[];
-  navigationMenuItems?: NavigationMenuItemManifest[];
+  fields?: SyncableEntityOptions[];
+  views?: SyncableEntityOptions[];
+  pageLayouts?: SyncableEntityOptions[];
+  navigationMenuItems?: SyncableEntityOptions[];
 };
 
 export type PartnerAppSeedData = SyncableEntityOptions & {
@@ -75,22 +83,22 @@ export type PartnerAppInstallHooks = {
 };
 
 export type PartnerAppSpec = {
-  application: ApplicationManifest;
+  application: PartnerAppDefinition;
   version: string;
   taxonomy: PartnerAppSpecTaxonomy;
   requiredApplicationVariables?: string[];
   applicationVariables?: ApplicationVariables;
   standardObjectExtensions: PartnerAppStandardObjectExtension[];
-  customObjects: ObjectManifest[];
-  relationFields: FieldManifest[];
-  roles: RoleManifest[];
-  views: ViewManifest[];
-  pageLayouts: PageLayoutManifest[];
-  navigationMenuItems: NavigationMenuItemManifest[];
-  frontComponents: FrontComponentManifest[];
-  logicFunctions: LogicFunctionManifest[];
-  skills: SkillManifest[];
-  agents: AgentManifest[];
+  customObjects: SyncableEntityOptions[];
+  relationFields: SyncableEntityOptions[];
+  roles: SyncableEntityOptions[];
+  views: SyncableEntityOptions[];
+  pageLayouts: SyncableEntityOptions[];
+  navigationMenuItems: SyncableEntityOptions[];
+  frontComponents: SyncableEntityOptions[];
+  logicFunctions: PartnerLogicFunction[];
+  skills: SyncableEntityOptions[];
+  agents: SyncableEntityOptions[];
   installHooks?: PartnerAppInstallHooks;
   seedData: PartnerAppSeedData[];
 };

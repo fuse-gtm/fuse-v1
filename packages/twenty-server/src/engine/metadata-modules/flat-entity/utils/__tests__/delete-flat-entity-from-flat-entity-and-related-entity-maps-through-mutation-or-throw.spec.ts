@@ -43,6 +43,8 @@ describe('deleteFlatEntityFromFlatEntityAndRelatedEntityMapsThroughMutationOrThr
       workspaceId,
       calendarViewIds: [viewId],
       calendarViewUniversalIdentifiers: [viewUniversalIdentifier],
+      calendarEndViewIds: [viewId],
+      calendarEndViewUniversalIdentifiers: [viewUniversalIdentifier],
       mainGroupByFieldMetadataViewIds: [],
       applicationId,
     });
@@ -58,6 +60,8 @@ describe('deleteFlatEntityFromFlatEntityAndRelatedEntityMapsThroughMutationOrThr
       workspaceId,
       calendarFieldMetadataId: mockFieldMetadata.id,
       calendarFieldMetadataUniversalIdentifier: fieldUniversalIdentifier,
+      calendarEndFieldMetadataId: mockFieldMetadata.id,
+      calendarEndFieldMetadataUniversalIdentifier: fieldUniversalIdentifier,
       createdAt: new Date('2024-01-01').toISOString(),
       updatedAt: new Date('2024-01-01').toISOString(),
       icon: 'icon',
@@ -97,6 +101,14 @@ describe('deleteFlatEntityFromFlatEntityAndRelatedEntityMapsThroughMutationOrThr
     ).toBeUndefined();
 
     expect(
+      flatEntityAndRelatedMapsToMutate.flatViewMaps.universalIdentifierById,
+    ).toEqual({});
+    expect(
+      flatEntityAndRelatedMapsToMutate.flatViewMaps
+        .universalIdentifiersByApplicationId,
+    ).toEqual({});
+
+    expect(
       findFlatEntityByUniversalIdentifier({
         universalIdentifier: objectUniversalIdentifier,
         flatEntityMaps: flatEntityAndRelatedMapsToMutate.flatObjectMetadataMaps,
@@ -114,6 +126,8 @@ describe('deleteFlatEntityFromFlatEntityAndRelatedEntityMapsThroughMutationOrThr
     ).toMatchObject<Partial<FlatFieldMetadata>>({
       calendarViewIds: [],
       calendarViewUniversalIdentifiers: [],
+      calendarEndViewIds: [],
+      calendarEndViewUniversalIdentifiers: [],
     });
   });
 });

@@ -1,5 +1,4 @@
-import { type BaseOutputSchemaV2 } from '../../types/base-output-schema.type';
-import { type CodeOutputSchema } from '../../types/output-schema.type';
+import { type BaseOutputSchemaV2 } from '../../types/BaseOutputSchema';
 import { searchVariableInOutputSchema } from '../search-variable-in-output-schema';
 
 const searchVariableThroughCodeOutputSchema = ({
@@ -8,7 +7,7 @@ const searchVariableThroughCodeOutputSchema = ({
   rawVariableName,
 }: {
   stepName: string;
-  codeOutputSchema: CodeOutputSchema;
+  codeOutputSchema: unknown;
   rawVariableName: string;
 }) =>
   searchVariableInOutputSchema({
@@ -20,20 +19,18 @@ const searchVariableThroughCodeOutputSchema = ({
   });
 
 describe('searchVariableInOutputSchema - code output schema', () => {
-  describe('LinkOutputSchema tests', () => {
-    const mockLinkSchema: CodeOutputSchema = {
-      link: {
-        isLeaf: true,
-        tab: 'main',
-        label: 'External Link',
-      },
-      _outputSchemaType: 'LINK',
-    };
-
+  describe('stored link placeholder', () => {
     it('should return undefined', () => {
       const result = searchVariableThroughCodeOutputSchema({
         stepName: 'Code Step',
-        codeOutputSchema: mockLinkSchema,
+        codeOutputSchema: {
+          link: {
+            isLeaf: true,
+            tab: 'test',
+            label: 'Generate Function Output',
+          },
+          _outputSchemaType: 'LINK',
+        },
         rawVariableName: '{{step1.link}}',
       });
 
@@ -221,6 +218,55 @@ describe('searchVariableInOutputSchema - code output schema', () => {
       expect(result).toEqual({
         variableLabel: undefined,
         variablePathLabel: undefined,
+      });
+    });
+  });
+
+  describe('Flattened top-level array tests', () => {
+    const mockFlattenedArraySchema: BaseOutputSchemaV2 = {
+      '0': {
+        isLeaf: false,
+        type: 'object',
+        label: '0',
+        value: {
+          hello: { isLeaf: true, type: 'string', label: 'hello', value: '1' },
+        },
+      },
+      '1': {
+        isLeaf: false,
+        type: 'object',
+        label: '1',
+        value: {
+          hello: { isLeaf: true, type: 'string', label: 'hello', value: '2' },
+        },
+      },
+    };
+
+    it('should label the whole output ({{stepId}}) as an array', () => {
+      const result = searchVariableThroughCodeOutputSchema({
+        stepName: 'Code Action',
+        codeOutputSchema: mockFlattenedArraySchema,
+        rawVariableName: '{{step1}}',
+      });
+
+      expect(result).toEqual({
+        variableLabel: 'Code Action',
+        variablePathLabel: 'Code Action',
+        variableType: 'ARRAY',
+      });
+    });
+
+    it('should still resolve an indexed element of the array', () => {
+      const result = searchVariableThroughCodeOutputSchema({
+        stepName: 'Code Action',
+        codeOutputSchema: mockFlattenedArraySchema,
+        rawVariableName: '{{step1.0.hello}}',
+      });
+
+      expect(result).toEqual({
+        variableLabel: 'hello',
+        variablePathLabel: 'Code Action > 0 > hello',
+        variableType: 'string',
       });
     });
   });

@@ -1,45 +1,30 @@
+import { contextStoreCurrentViewIdComponentState } from '@/context-store/states/contextStoreCurrentViewIdComponentState';
 import { useSidePanelMenu } from '@/side-panel/hooks/useSidePanelMenu';
 import { useOpenRecordInSidePanel } from '@/side-panel/hooks/useOpenRecordInSidePanel';
-import { MAIN_CONTEXT_STORE_INSTANCE_ID } from '@/context-store/constants/MainContextStoreInstanceId';
-import { contextStoreRecordShowParentViewComponentState } from '@/context-store/states/contextStoreRecordShowParentViewComponentState';
-import { currentRecordFilterGroupsComponentState } from '@/object-record/record-filter-group/states/currentRecordFilterGroupsComponentState';
-import { currentRecordFiltersComponentState } from '@/object-record/record-filter/states/currentRecordFiltersComponentState';
+import { sidePanelPageInfoSelector } from '@/side-panel/states/sidePanelPageInfoSelector';
+import { buildRecordShowParentViewInitialization } from '@/context-store/utils/buildRecordShowParentViewInitialization';
 import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
-import { recordIndexOpenRecordInState } from '@/object-record/record-index/states/recordIndexOpenRecordInState';
-import { currentRecordSortsComponentState } from '@/object-record/record-sort/states/currentRecordSortsComponentState';
-import { canOpenObjectInSidePanel } from '@/object-record/utils/canOpenObjectInSidePanel';
+import { useOpenRecordShowPage } from '@/object-record/record-index/hooks/useOpenRecordShowPage';
+import { useResolveOpenRecordIn } from '@/object-record/record-index/hooks/useResolveOpenRecordIn';
+import { buildRecordShowParentView } from '@/object-record/record-index/utils/buildRecordShowParentView';
 import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
-import { ViewOpenRecordIn } from '~/generated-metadata/graphql';
+import { useWorkspaceSurface } from '@/ui/layout/hooks/useWorkspaceSurface';
 import { useStore } from 'jotai';
 import { useCallback } from 'react';
-import { AppPath } from 'twenty-shared/types';
-import { useIsMobile } from 'twenty-ui/utilities';
-import { useNavigateApp } from '~/hooks/useNavigateApp';
+import { OpenRecordIn, SidePanelPages } from 'twenty-shared/types';
 
 export const useOpenRecordFromIndexView = () => {
-  const { recordIndexId } = useRecordIndexContextOrThrow();
+  const { recordIndexId, objectNameSingular, objectMetadataItem } =
+    useRecordIndexContextOrThrow();
+  const currentViewIdState = useAtomComponentStateCallbackState(
+    contextStoreCurrentViewIdComponentState,
+  );
 
-  const { objectNameSingular } = useRecordIndexContextOrThrow();
-
-  const navigate = useNavigateApp();
+  const { openRecordShowPage } = useOpenRecordShowPage();
   const { openRecordInSidePanel } = useOpenRecordInSidePanel();
+  const workspaceSurface = useWorkspaceSurface();
 
-  const isMobile = useIsMobile();
-
-  const currentRecordFilters = useAtomComponentStateCallbackState(
-    currentRecordFiltersComponentState,
-    recordIndexId,
-  );
-
-  const currentRecordSorts = useAtomComponentStateCallbackState(
-    currentRecordSortsComponentState,
-    recordIndexId,
-  );
-
-  const currentRecordFilterGroups = useAtomComponentStateCallbackState(
-    currentRecordFilterGroupsComponentState,
-    recordIndexId,
-  );
+  const openRecordIn = useResolveOpenRecordIn(objectNameSingular);
 
   const { closeSidePanelMenu } = useSidePanelMenu();
 
@@ -47,58 +32,66 @@ export const useOpenRecordFromIndexView = () => {
 
   const openRecordFromIndexView = useCallback(
     ({ recordId }: { recordId: string }) => {
-      const recordIndexOpenRecordIn = store.get(
-        recordIndexOpenRecordInState.atom,
-      );
+      const parentView = buildRecordShowParentView({
+        store,
+        recordIndexId,
+        objectMetadataItem,
+        currentViewId: store.get(currentViewIdState),
+      });
 
-      const parentViewFilters = store.get(currentRecordFilters);
+      // Related lists read this from their own page's store, so set it on the destination.
+      const setParentViewOn = buildRecordShowParentViewInitialization({
+        store,
+        parentView,
+      });
 
-      const parentViewSorts = store.get(currentRecordSorts);
+      if (workspaceSurface.type === 'side-panel') {
+        openRecordInSidePanel({
+          recordId,
+          objectNameSingular,
+          resetNavigationStack: false,
+          onDestinationPageInitialization: setParentViewOn,
+        });
 
-      const parentViewFilterGroups = store.get(currentRecordFilterGroups);
+        return;
+      }
 
-      store.set(
-        contextStoreRecordShowParentViewComponentState.atomFamily({
-          instanceId: MAIN_CONTEXT_STORE_INSTANCE_ID,
-        }),
-        {
-          parentViewComponentId: recordIndexId,
-          parentViewObjectNameSingular: objectNameSingular,
-          parentViewFilterGroups,
-          parentViewFilters,
-          parentViewSorts,
-        },
-      );
-
-      if (
-        !isMobile &&
-        recordIndexOpenRecordIn === ViewOpenRecordIn.SIDE_PANEL &&
-        canOpenObjectInSidePanel(objectNameSingular)
-      ) {
+      if (openRecordIn === OpenRecordIn.SIDE_PANEL) {
         openRecordInSidePanel({
           recordId,
           objectNameSingular,
           resetNavigationStack: true,
+          onDestinationPageInitialization: setParentViewOn,
         });
-      } else {
-        closeSidePanelMenu();
-        navigate(AppPath.RecordShowPage, {
-          objectNameSingular,
-          objectRecordId: recordId,
-        });
+
+        return;
       }
+
+      const isSidePanelAiChat =
+        store.get(sidePanelPageInfoSelector.atom).page === SidePanelPages.AskAI;
+
+      if (!isSidePanelAiChat) {
+        closeSidePanelMenu();
+      }
+
+      openRecordShowPage({
+        objectNameSingular,
+        recordId,
+        openRecordIn,
+        onDestinationPageInitialization: setParentViewOn,
+      });
     },
     [
-      currentRecordFilters,
-      currentRecordSorts,
-      currentRecordFilterGroups,
+      currentViewIdState,
+      objectMetadataItem,
       recordIndexId,
       objectNameSingular,
-      navigate,
+      openRecordShowPage,
       openRecordInSidePanel,
-      isMobile,
+      openRecordIn,
       closeSidePanelMenu,
       store,
+      workspaceSurface.type,
     ],
   );
 

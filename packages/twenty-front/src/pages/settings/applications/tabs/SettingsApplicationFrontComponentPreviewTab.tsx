@@ -1,14 +1,11 @@
+import { LazyFrontComponentRenderer } from '@/front-components/components/LazyFrontComponentRenderer';
 import { styled } from '@linaria/react';
-import { t } from '@lingui/core/macro';
-import { Suspense, lazy } from 'react';
-import { Section } from 'twenty-ui/layout';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { Suspense } from 'react';
+import { Section } from 'twenty-ui/components/layout';
+import { themeCssVariables } from 'twenty-ui/theme';
 
-const FrontComponentRenderer = lazy(() =>
-  import('@/front-components/components/FrontComponentRenderer').then(
-    (module) => ({ default: module.FrontComponentRenderer }),
-  ),
-);
+import { FrontComponentSkeletonLoader } from '@/front-components/components/FrontComponentSkeletonLoader';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledPreviewFrame = styled.div`
   background: ${themeCssVariables.background.primary};
@@ -54,8 +51,9 @@ export const SettingsApplicationFrontComponentPreviewTab = ({
   frontComponentId,
   isHeadless,
 }: SettingsApplicationFrontComponentPreviewTabProps) => {
+  const { t } = useLingui();
   return (
-    <Section>
+    <Section.Root>
       <StyledPreviewFrame>
         {isHeadless ? (
           <StyledHeadlessNotice>
@@ -64,12 +62,16 @@ export const SettingsApplicationFrontComponentPreviewTab = ({
           </StyledHeadlessNotice>
         ) : (
           <StyledRendererContainer>
-            <Suspense fallback={null}>
-              <FrontComponentRenderer frontComponentId={frontComponentId} />
+            <Suspense fallback={<FrontComponentSkeletonLoader />}>
+              <LazyFrontComponentRenderer
+                hostInstanceId="settings-application-front-component-preview"
+                frontComponentId={frontComponentId}
+                loadingFallback={<FrontComponentSkeletonLoader />}
+              />
             </Suspense>
           </StyledRendererContainer>
         )}
       </StyledPreviewFrame>
-    </Section>
+    </Section.Root>
   );
 };

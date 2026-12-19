@@ -4,7 +4,7 @@
   "private": true,
   "license": "UNLICENSED",
   "engines": {
-    "node": "^24.5.0",
+    "node": "^26.5.1",
     "npm": "please-use-yarn",
     "yarn": ">=4.0.2"
   },
@@ -14,7 +14,7 @@
     "partner-app",
     "agency"
   ],
-  "packageManager": "yarn@4.13.0",
+  "packageManager": "yarn@4.18.1",
   "scripts": {
     "twenty": "twenty",
     "lint": "oxlint -c .oxlintrc.json .",
@@ -22,16 +22,20 @@
     "test:attribution": "tsx src/__tests__/agency-referral-attribution.test.ts",
     "test:lifecycle": "tsx src/__tests__/agency-application-lifecycle.test.ts",
     "test:operator": "tsx src/__tests__/agency-operator-panels-and-prompts.test.ts",
-    "test:spec": "tsx src/__tests__/agency-partner-spec.test.ts"
-  },
-  "dependencies": {
-    "twenty-client-sdk": "0.7.0-canary.0",
-    "twenty-sdk": "1.23.0-canary.2"
+    "test:spec": "tsx src/__tests__/agency-partner-spec.test.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
+    "test": "yarn test:unit",
+    "build": "twenty app build",
+    "test:unit": "yarn test:attribution && yarn test:lifecycle && yarn test:operator && yarn test:spec"
   },
   "devDependencies": {
     "@types/node": "^24.7.2",
+    "@types/react": "^19.0.0",
     "oxlint": "^0.16.0",
     "tsx": "^4.17.0",
+    "twenty": "2.74.0",
+    "twenty-client-sdk": "2.74.0",
+    "twenty-sdk": "2.74.0",
     "typescript": "^5.9.3"
   }
 }

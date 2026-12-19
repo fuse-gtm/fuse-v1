@@ -38,21 +38,12 @@ const buildAgencyPartnerAppSpec = (
   customObjects: [
     {
       universalIdentifier: 'fuse.object.agency-application',
-      nameSingular: 'agencyApplication',
-      namePlural: 'agencyApplications',
-      labelSingular: 'Agency Application',
-      labelPlural: 'Agency Applications',
-      fields: [],
-      labelIdentifierFieldMetadataUniversalIdentifier:
-        'fuse.field.agency-application.name',
     },
   ],
   relationFields: [],
   roles: [
     {
       universalIdentifier: 'fuse.role.agency-operator',
-      label: 'Agency Operator',
-      canBeAssignedToUsers: true,
     },
   ],
   views: [],
@@ -156,7 +147,6 @@ describe('validatePartnerAppSpec', () => {
         roles: [
           {
             universalIdentifier: 'fuse.object.agency-application',
-            label: 'Duplicated Identifier Role',
           },
         ],
       }),

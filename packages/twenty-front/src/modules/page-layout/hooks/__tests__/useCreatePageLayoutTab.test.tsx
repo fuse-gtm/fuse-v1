@@ -16,7 +16,8 @@ import {
 } from './PageLayoutTestWrapper';
 
 jest.mock('uuid', () => ({
-  v4: jest.fn(),
+  ...jest.requireActual('uuid'),
+  v7: jest.fn(),
 }));
 
 describe('useCreatePageLayoutTab', () => {
@@ -26,7 +27,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should create a new tab with default title', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid');
+    uuidModule.v7.mockReturnValue('mock-uuid');
 
     const { result } = renderHook(
       () => ({
@@ -71,7 +72,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should create a new tab with custom title', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid');
+    uuidModule.v7.mockReturnValue('mock-uuid');
 
     const { result } = renderHook(
       () => ({
@@ -102,7 +103,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should increment position for subsequent tabs', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4
+    uuidModule.v7
       .mockReturnValueOnce('mock-uuid-1')
       .mockReturnValueOnce('mock-uuid-2');
 
@@ -141,9 +142,9 @@ describe('useCreatePageLayoutTab', () => {
     expect(result.current.pageLayoutDraft.tabs[1].title).toBe('Tab 2');
   });
 
-  it('should default icon to IconAppWindow for new RECORD_PAGE tabs', () => {
+  it('should default icon to IconPerspective for new RECORD_PAGE tabs', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid');
+    uuidModule.v7.mockReturnValue('mock-uuid');
 
     const { result } = renderHook(
       () => {
@@ -173,6 +174,7 @@ describe('useCreatePageLayoutTab', () => {
         id: 'test-layout',
         name: 'Test Layout',
         type: PageLayoutType.RECORD_PAGE,
+        isFirstTabPinned: true,
         objectMetadataId: null,
         tabs: [],
       });
@@ -182,12 +184,12 @@ describe('useCreatePageLayoutTab', () => {
       result.current.createTab.createPageLayoutTab();
     });
 
-    expect(result.current.pageLayoutDraft.tabs[0].icon).toBe('IconAppWindow');
+    expect(result.current.pageLayoutDraft.tabs[0].icon).toBe('IconPerspective');
   });
 
   it('should leave icon as null for new DASHBOARD tabs', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid');
+    uuidModule.v7.mockReturnValue('mock-uuid');
 
     const { result } = renderHook(
       () => ({
@@ -216,7 +218,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should default layoutMode to VERTICAL_LIST for record page layouts', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid');
+    uuidModule.v7.mockReturnValue('mock-uuid');
 
     const { result } = renderHook(
       () => {
@@ -246,6 +248,7 @@ describe('useCreatePageLayoutTab', () => {
         id: 'test-layout',
         name: 'Test Layout',
         type: PageLayoutType.RECORD_PAGE,
+        isFirstTabPinned: true,
         objectMetadataId: null,
         tabs: [],
       });
@@ -263,7 +266,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should create isolated layouts for multiple tabs', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4
+    uuidModule.v7
       .mockReturnValueOnce('mock-uuid-1')
       .mockReturnValueOnce('mock-uuid-2');
 
@@ -311,7 +314,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should set newly created tab as active', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid');
+    uuidModule.v7.mockReturnValue('mock-uuid');
 
     const { result } = renderHook(
       () => {
@@ -345,7 +348,7 @@ describe('useCreatePageLayoutTab', () => {
 
   it('should handle creating tab when draft already has tabs', () => {
     const uuidModule = require('uuid');
-    uuidModule.v4.mockReturnValue('mock-uuid-new');
+    uuidModule.v7.mockReturnValue('mock-uuid-new');
 
     const { result } = renderHook(
       () => {
@@ -375,9 +378,12 @@ describe('useCreatePageLayoutTab', () => {
         id: 'test-layout',
         name: 'Test Layout',
         type: PageLayoutType.DASHBOARD,
+        isFirstTabPinned: true,
         objectMetadataId: null,
         tabs: [
           {
+            isSystemSideEffect: false,
+            universalIdentifier: 'universal-identifier-mock',
             id: 'existing-tab',
             applicationId: '',
             title: 'Existing Tab',

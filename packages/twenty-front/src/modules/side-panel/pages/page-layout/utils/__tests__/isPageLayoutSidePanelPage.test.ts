@@ -5,12 +5,14 @@ describe('isPageLayoutSidePanelPage', () => {
   const pageLayoutPages: SidePanelPages[] = [
     SidePanelPages.PageLayoutDashboardWidgetTypeSelect,
     SidePanelPages.PageLayoutTabSettings,
+    SidePanelPages.PageLayoutWidgetSettings,
     SidePanelPages.DashboardChartSettings,
     SidePanelPages.DashboardIframeSettings,
     SidePanelPages.DashboardRecordTableSettings,
     SidePanelPages.RecordPageFieldsSettings,
     SidePanelPages.RecordPageFieldSettings,
     SidePanelPages.PageLayoutRecordPageWidgetTypeSelect,
+    SidePanelPages.DashboardFilterSettings,
   ];
 
   it.each(pageLayoutPages)(
@@ -21,8 +23,9 @@ describe('isPageLayoutSidePanelPage', () => {
   );
 
   const nonPageLayoutPages: SidePanelPages[] = [
-    SidePanelPages.ViewRecord,
+    SidePanelPages.RoutedPage,
     SidePanelPages.AskAI,
+    SidePanelPages.ComposeCalendarEvent,
     SidePanelPages.ComposeEmail,
     SidePanelPages.SearchRecords,
     SidePanelPages.ViewFrontComponent,

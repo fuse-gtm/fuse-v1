@@ -3,6 +3,7 @@ import { STANDARD_OBJECTS } from 'twenty-shared/metadata';
 import {
   AggregateOperations,
   PageLayoutTabLayoutMode,
+  WidgetType,
 } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 
@@ -14,7 +15,6 @@ import { AxisNameDisplay } from 'src/engine/metadata-modules/page-layout-widget/
 import { BarChartLayout } from 'src/engine/metadata-modules/page-layout-widget/enums/bar-chart-layout.enum';
 import { GraphOrderBy } from 'src/engine/metadata-modules/page-layout-widget/enums/graph-order-by.enum';
 import { WidgetConfigurationType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-configuration-type.type';
-import { WidgetType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-type.enum';
 import { PAGE_LAYOUT_TAB_SEEDS } from 'src/engine/workspace-manager/dev-seeder/core/constants/page-layout-tab-seeds.constant';
 import { PAGE_LAYOUT_WIDGET_SEEDS } from 'src/engine/workspace-manager/dev-seeder/core/constants/page-layout-widget-seeds.constant';
 import { type SeederFlatPageLayoutWidget } from 'src/engine/workspace-manager/dev-seeder/core/types/seeder-flat-page-layout-widget.type';
@@ -83,6 +83,7 @@ export const getPageLayoutWidgetFlatEntitySeeds = ({
       universalConfiguration,
       conditionalDisplay: null,
       conditionalAvailabilityExpression: null,
+      conditionalAvailability: null,
       isActive: true,
       createdAt: now,
       updatedAt: now,
@@ -148,7 +149,6 @@ export const getPageLayoutWidgetDataSeeds = (
   const rocketCreatedAtFieldId = getFieldId(rocketObject, 'createdAt');
 
   const v1Widgets: SeederFlatPageLayoutWidget[] = [
-    // Sales Overview Tab Widgets
     isDefined(opportunityAmountFieldId)
       ? ({
           id: generateSeedId(
@@ -161,7 +161,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Total Pipeline Value',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 0, rowSpan: 2, columnSpan: 3 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -193,7 +192,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Rocket Count (Object Permission Test)',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 3, rowSpan: 4, columnSpan: 4 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -227,7 +225,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Pipeline Value by Close Date (Stacked by Stage)',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 4, column: 0, rowSpan: 8, columnSpan: 6 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 4,
@@ -254,7 +251,6 @@ export const getPageLayoutWidgetDataSeeds = (
         } satisfies SeederFlatPageLayoutWidget)
       : null,
 
-    // Sales Details Tab Widgets
     isDefined(rocketIdFieldId) && isDefined(rocketCreatedAtFieldId)
       ? ({
           id: generateSeedId(
@@ -267,7 +263,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Rockets by Created Date (Object Permission Test)',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 0, rowSpan: 5, columnSpan: 5 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -304,7 +299,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Opportunity Count',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 5, rowSpan: 5, columnSpan: 7 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -325,7 +319,6 @@ export const getPageLayoutWidgetDataSeeds = (
         } satisfies SeederFlatPageLayoutWidget)
       : null,
 
-    // Customer Overview Tab Widgets
     isDefined(companyIdFieldId)
       ? ({
           id: generateSeedId(
@@ -338,7 +331,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Total Customers',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 0, rowSpan: 2, columnSpan: 3 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -358,7 +350,6 @@ export const getPageLayoutWidgetDataSeeds = (
           overrides: null,
         } satisfies SeederFlatPageLayoutWidget)
       : null,
-    // Customer Analytics Tab Widgets
     isDefined(companyAnnualRevenueFieldId)
       ? ({
           id: generateSeedId(
@@ -371,7 +362,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Annual Revenue',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 0, rowSpan: 4, columnSpan: 4 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -403,7 +393,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'LinkedIn Profiles Count (Field Permission Test)',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 2, column: 0, rowSpan: 4, columnSpan: 3 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 2,
@@ -424,7 +413,6 @@ export const getPageLayoutWidgetDataSeeds = (
         } satisfies SeederFlatPageLayoutWidget)
       : null,
 
-    // Team Overview Tab Widgets
     isDefined(personIdFieldId)
       ? ({
           id: generateSeedId(workspaceId, PAGE_LAYOUT_WIDGET_SEEDS.TEAM_SIZE),
@@ -434,7 +422,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Team Size',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 0, rowSpan: 5, columnSpan: 6 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -454,7 +441,6 @@ export const getPageLayoutWidgetDataSeeds = (
           overrides: null,
         } satisfies SeederFlatPageLayoutWidget)
       : null,
-    // Team Metrics Tab Widgets
     isDefined(taskIdFieldId)
       ? ({
           id: generateSeedId(
@@ -467,7 +453,6 @@ export const getPageLayoutWidgetDataSeeds = (
           ),
           title: 'Open Tasks',
           type: WidgetType.GRAPH,
-          gridPosition: { row: 0, column: 6, rowSpan: 6, columnSpan: 6 },
           position: {
             layoutMode: PageLayoutTabLayoutMode.GRID,
             row: 0,
@@ -488,21 +473,19 @@ export const getPageLayoutWidgetDataSeeds = (
         } satisfies SeederFlatPageLayoutWidget)
       : null,
 
-    // Sales Overview Tab Widgets - Front Component
     {
       id: generateSeedId(workspaceId, PAGE_LAYOUT_WIDGET_SEEDS.FRONT_COMPONENT),
       pageLayoutTabId: generateSeedId(
         workspaceId,
         PAGE_LAYOUT_TAB_SEEDS.SALES_OVERVIEW,
       ),
-      title: 'Front Component',
+      title: 'Hello World',
       type: WidgetType.FRONT_COMPONENT,
-      gridPosition: { row: 2, column: 7, rowSpan: 2, columnSpan: 5 },
       position: {
         layoutMode: PageLayoutTabLayoutMode.GRID,
-        row: 2,
+        row: 8,
         column: 7,
-        rowSpan: 2,
+        rowSpan: 6,
         columnSpan: 5,
       },
       configuration: {
@@ -524,7 +507,6 @@ export const getPageLayoutWidgetDataSeeds = (
       ),
       title: 'Twenty Star History',
       type: WidgetType.IFRAME,
-      gridPosition: { row: 0, column: 0, rowSpan: 12, columnSpan: 12 },
       position: {
         layoutMode: PageLayoutTabLayoutMode.GRID,
         row: 0,

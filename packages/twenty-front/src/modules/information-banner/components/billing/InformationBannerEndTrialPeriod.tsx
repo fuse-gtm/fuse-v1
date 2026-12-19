@@ -1,9 +1,10 @@
 import { InformationBanner } from '@/information-banner/components/InformationBanner';
+import { AddCreditCardModal } from '@/settings/billing/components/AddCreditCardModal';
 import { StartSubscriptionConfirmationModal } from '@/settings/billing/components/StartSubscriptionConfirmationModal';
 import { billingHasPaymentMethodSelector } from '@/settings/billing/states/billingHasPaymentMethodSelector';
 import { useEndSubscriptionTrialPeriod } from '@/settings/billing/hooks/useEndSubscriptionTrialPeriod';
-import { usePermissionFlagMap } from '@/settings/roles/hooks/usePermissionFlagMap';
-import { useModal } from '@/ui/layout/modal/hooks/useModal';
+import { useHasPermissionFlag } from '@/settings/roles/hooks/useHasPermissionFlag';
+import { useDialog } from '@/ui/layout/dialog/hooks/useDialog';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useLingui } from '@lingui/react/macro';
 import { PermissionFlagType } from '~/generated-metadata/graphql';
@@ -14,10 +15,11 @@ const INFORMATION_BANNER_END_TRIAL_PERIOD_MODAL_ID =
 export const InformationBannerEndTrialPeriod = () => {
   const { endTrialPeriod, isLoading } = useEndSubscriptionTrialPeriod();
   const { t } = useLingui();
-  const { openModal } = useModal();
+  const { openDialog } = useDialog();
 
-  const { [PermissionFlagType.BILLING]: hasPermissionToEndTrialPeriod } =
-    usePermissionFlagMap();
+  const hasPermissionToEndTrialPeriod = useHasPermissionFlag(
+    PermissionFlagType.BILLING,
+  );
 
   const billingHasPaymentMethod = useAtomStateValue(
     billingHasPaymentMethodSelector,
@@ -27,8 +29,8 @@ export const InformationBannerEndTrialPeriod = () => {
     <>
       <InformationBanner
         componentInstanceId="information-banner-end-trial-period"
-        color="danger"
-        variant="secondary"
+        status="error"
+        variant="soft"
         message={
           hasPermissionToEndTrialPeriod
             ? t`End trial period to continue using Workflow or AI features.`
@@ -42,20 +44,28 @@ export const InformationBannerEndTrialPeriod = () => {
             : undefined
         }
         buttonOnClick={() =>
-          openModal(INFORMATION_BANNER_END_TRIAL_PERIOD_MODAL_ID)
+          openDialog(INFORMATION_BANNER_END_TRIAL_PERIOD_MODAL_ID)
         }
         isButtonDisabled={isLoading}
       />
-      {hasPermissionToEndTrialPeriod && (
-        <StartSubscriptionConfirmationModal
-          modalInstanceId={INFORMATION_BANNER_END_TRIAL_PERIOD_MODAL_ID}
-          hasPaymentMethod={billingHasPaymentMethod}
-          onConfirmClick={async () => {
-            await endTrialPeriod();
-          }}
-          loading={isLoading}
-        />
-      )}
+      {hasPermissionToEndTrialPeriod &&
+        (billingHasPaymentMethod === false ? (
+          <AddCreditCardModal
+            modalInstanceId={INFORMATION_BANNER_END_TRIAL_PERIOD_MODAL_ID}
+            onPaymentMethodAdded={async () => {
+              await endTrialPeriod({ skipPaymentMethodRedirect: true });
+            }}
+          />
+        ) : (
+          <StartSubscriptionConfirmationModal
+            modalInstanceId={INFORMATION_BANNER_END_TRIAL_PERIOD_MODAL_ID}
+            hasPaymentMethod={billingHasPaymentMethod}
+            onConfirmClick={async () => {
+              await endTrialPeriod();
+            }}
+            loading={isLoading}
+          />
+        ))}
     </>
   );
 };

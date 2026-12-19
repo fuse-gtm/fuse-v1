@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import { isDefined } from 'twenty-shared/utils';
 import { canObjectBeManagedByAutomation } from 'twenty-shared/workflow';
 
 import { CommonUpdateManyQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-update-many-query-runner.service';
+import { isRecordFilterEmpty } from 'src/engine/api/common/common-query-runners/utils/is-record-filter-empty.util';
 import {
   RecordCrudException,
   RecordCrudExceptionCode,
@@ -24,6 +26,15 @@ export class UpdateManyRecordsService {
 
   async execute(params: UpdateManyRecordsParams): Promise<ToolOutput> {
     const { objectName, filter, data, authContext } = params;
+
+    if (!isDefined(filter) || isRecordFilterEmpty(filter)) {
+      return {
+        success: false,
+        message: `Failed to update records in ${objectName}`,
+        error:
+          'Filter must not be empty — updating without a filter is not allowed',
+      };
+    }
 
     try {
       const {
@@ -63,17 +74,15 @@ export class UpdateManyRecordsService {
         success: true,
         message: `Updated ${updatedRecords.length} records in ${objectName}`,
         result: params.slimResponse
-          ? updatedRecords.map((record) => ({ id: record.id }))
+          ? updatedRecords.map((record) => ({
+              id: record.id,
+              displayName: getRecordDisplayName(
+                record,
+                flatObjectMetadata,
+                flatFieldMetadataMaps,
+              ),
+            }))
           : updatedRecords,
-        recordReferences: updatedRecords.map((record) => ({
-          objectNameSingular: objectName,
-          recordId: record.id,
-          displayName: getRecordDisplayName(
-            record,
-            flatObjectMetadata,
-            flatFieldMetadataMaps,
-          ),
-        })),
       };
     } catch (error) {
       if (error instanceof RecordCrudException) {

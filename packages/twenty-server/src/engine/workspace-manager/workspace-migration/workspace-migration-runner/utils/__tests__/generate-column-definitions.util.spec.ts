@@ -124,7 +124,6 @@ describe('Generate Column Definitions', () => {
         workspaceId,
       });
 
-      // Relations without join columns must return empty array
       expect(columns).toStrictEqual([]);
     });
 
@@ -192,7 +191,6 @@ describe('Generate Column Definitions', () => {
         'homeAddressAddressLng',
       ]);
 
-      // All composite columns must inherit parent nullable constraint
       columns.forEach((column) => {
         expect(column.isNullable).toBe(true);
         expect(column.isPrimary).toBe(false);
@@ -262,7 +260,7 @@ describe('Generate Column Definitions', () => {
         workspaceId,
       });
 
-      expect(columns).toHaveLength(4);
+      expect(columns).toHaveLength(5);
       expect(columns).toEqual([
         expect.objectContaining({
           name: 'phonePrimaryPhoneNumber',
@@ -275,6 +273,10 @@ describe('Generate Column Definitions', () => {
         expect.objectContaining({
           name: 'phonePrimaryPhoneCallingCode',
           default: "'+1'::text",
+        }),
+        expect.objectContaining({
+          name: 'phonePrimaryPhoneCategory',
+          default: 'NULL',
         }),
         expect.objectContaining({
           name: 'phoneAdditionalPhones',
@@ -304,7 +306,7 @@ describe('Generate Column Definitions', () => {
         workspaceId,
       });
 
-      expect(columns).toHaveLength(4);
+      expect(columns).toHaveLength(5);
       expect(columns).toEqual([
         expect.objectContaining({
           name: 'phonePrimaryPhoneNumber',
@@ -316,6 +318,10 @@ describe('Generate Column Definitions', () => {
         }),
         expect.objectContaining({
           name: 'phonePrimaryPhoneCallingCode',
+          default: 'NULL',
+        }),
+        expect.objectContaining({
+          name: 'phonePrimaryPhoneCategory',
           default: 'NULL',
         }),
         expect.objectContaining({

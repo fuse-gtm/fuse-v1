@@ -4,7 +4,7 @@ import { Temporal } from 'temporal-polyfill';
 import {
   FieldActorSource,
   FieldMetadataType,
-  ViewFilterOperand as RecordFilterOperand,
+  RecordFilterOperand,
   type ActorFilter,
   type AddressFilter,
   type ArrayFilter,
@@ -19,6 +19,7 @@ import {
   type RawJsonFilter,
   type RecordFilterValueDependencies,
   type RecordGqlOperationFilter,
+  type RelationType,
   type RelationFilter,
   type SelectFilter,
   type StringFilter,
@@ -45,27 +46,105 @@ import {
   getNextPeriodStart,
   getPeriodStart,
   isDefined,
+  isNonEmptyArray,
   isRecordFilterValueValid,
   resolveDateFilter,
   resolveDateTimeFilter,
   resolveRelativeDateFilterStringified,
   type RecordFilter,
 } from '@/utils';
+import { convertCurrencyAmountToCurrencyMicros } from '@/utils/currency/convertCurrencyAmountToCurrencyMicros';
 import { arrayOfStringsOrVariablesSchema } from '@/utils/filter/utils/validation-schemas/arrayOfStringsOrVariablesSchema';
+import { parseDateRangeFilterValueOrThrow } from '@/utils/filter/dates/utils/parseDateRangeFilterValueOrThrow';
+import {
+  actorSourceFilterValueSchema,
+  booleanFilterValueSchema,
+  instantFilterValueSchema,
+  numericFilterValueSchema,
+  plainDateOrInstantFilterValueSchema,
+} from '@/utils/filter/utils/validation-schemas/filterValueScalarSchemas';
 import { arrayOfUuidOrVariableSchema } from '@/utils/filter/utils/validation-schemas/arrayOfUuidsOrVariablesSchema';
 import { jsonRelationFilterValueSchema } from '@/utils/filter/utils/validation-schemas/jsonRelationFilterValueSchema';
+import { computeMorphRelationGqlFieldName } from '@/utils/fieldMetadata/compute-morph-relation-gql-field-name';
+import { computeRelationGqlFieldJoinColumnName } from '@/utils/fieldMetadata/compute-relation-gql-field-join-column-name';
+import { computeMorphRelationJoinColumnNames } from '@/utils/filter/computeMorphRelationJoinColumnNames';
+
+const PHONE_FILTER_NON_SIGNIFICANT_CHARS = /(?!^)\+|[^0-9+]/g;
+
+const CONTAINS_DIGIT = /[0-9]/;
+
+const lenientBooleanFilterValueSchema = booleanFilterValueSchema.catch(false);
+
+const parseNumericFilterValue = (value: string): number => {
+  const parsed = numericFilterValueSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : parseFloat(value);
+};
+
+const parseActorSourceFilterValue = (value: string): string[] => {
+  const parsed = actorSourceFilterValueSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : (JSON.parse(value) as string[]);
+};
+
+type FieldSharedMorphRelation = {
+  type: RelationType;
+  targetObjectMetadata: {
+    id: string;
+    nameSingular: string;
+    namePlural: string;
+  };
+};
 
 export type FieldShared = {
   id: string;
   name: string;
   type: FieldMetadataType;
   label: string;
+  relation?: { sourceObjectMetadata: { id: string } } | null;
+  morphRelations?: FieldSharedMorphRelation[] | null;
 };
 
 type TurnRecordFilterIntoRecordGqlOperationFilterParams = {
   filterValueDependencies: RecordFilterValueDependencies;
   recordFilter: Omit<RecordFilter, 'id'>;
   fieldMetadataItemById: Map<string, FieldShared>;
+};
+
+const getTraversalFieldName = ({
+  sourceFieldMetadataItem,
+  targetFieldMetadataItem,
+}: {
+  sourceFieldMetadataItem: FieldShared;
+  targetFieldMetadataItem: FieldShared;
+}): string => {
+  if (sourceFieldMetadataItem.type !== FieldMetadataType.MORPH_RELATION) {
+    return sourceFieldMetadataItem.name;
+  }
+
+  const traversedObjectMetadataId =
+    targetFieldMetadataItem.relation?.sourceObjectMetadata.id;
+
+  const matchingMorphRelation = sourceFieldMetadataItem.morphRelations?.find(
+    (morphRelation) =>
+      morphRelation.targetObjectMetadata.id === traversedObjectMetadataId,
+  );
+
+  if (!isDefined(matchingMorphRelation)) {
+    throw new CustomError(
+      `No morph relation on field ${sourceFieldMetadataItem.name} targets the traversed object ${traversedObjectMetadataId}`,
+      'UNRESOLVED_MORPH_RELATION_TRAVERSAL',
+    );
+  }
+
+  return computeMorphRelationGqlFieldName({
+    fieldName: sourceFieldMetadataItem.name,
+    relationType: matchingMorphRelation.type,
+    targetObjectMetadataNameSingular:
+      matchingMorphRelation.targetObjectMetadata.nameSingular,
+    targetObjectMetadataNamePlural:
+      matchingMorphRelation.targetObjectMetadata.namePlural,
+  });
 };
 
 export const turnRecordFilterIntoRecordGqlOperationFilter = ({
@@ -88,7 +167,8 @@ export const turnRecordFilterIntoRecordGqlOperationFilter = ({
   }
 
   if (
-    sourceFieldMetadataItem.type === FieldMetadataType.RELATION &&
+    (sourceFieldMetadataItem.type === FieldMetadataType.RELATION ||
+      sourceFieldMetadataItem.type === FieldMetadataType.MORPH_RELATION) &&
     isDefined(recordFilter.relationTargetFieldMetadataId)
   ) {
     const targetFieldMetadataItem = fieldMetadataItemById.get(
@@ -98,6 +178,11 @@ export const turnRecordFilterIntoRecordGqlOperationFilter = ({
     if (!isDefined(targetFieldMetadataItem)) {
       return;
     }
+
+    const traversalFieldName = getTraversalFieldName({
+      sourceFieldMetadataItem,
+      targetFieldMetadataItem,
+    });
 
     const innerFilter = buildDirectFieldGqlOperationFilter({
       recordFilter: {
@@ -114,8 +199,8 @@ export const turnRecordFilterIntoRecordGqlOperationFilter = ({
     }
 
     return {
-      [sourceFieldMetadataItem.name]: innerFilter,
-    } as RecordGqlOperationFilter;
+      [traversalFieldName]: innerFilter,
+    };
   }
 
   return buildDirectFieldGqlOperationFilter({
@@ -129,6 +214,30 @@ type BuildDirectFieldGqlOperationFilterParams = {
   filterValueDependencies: RecordFilterValueDependencies;
   recordFilter: Omit<RecordFilter, 'id'>;
   fieldMetadataItem: FieldShared;
+};
+
+const getRelationFilterJoinColumnNames = ({
+  fieldMetadataItem,
+}: {
+  fieldMetadataItem: Pick<FieldShared, 'type' | 'name' | 'morphRelations'>;
+}): string[] =>
+  fieldMetadataItem.type === FieldMetadataType.MORPH_RELATION &&
+  isNonEmptyArray(fieldMetadataItem.morphRelations)
+    ? computeMorphRelationJoinColumnNames({ fieldMetadataItem })
+    : [computeRelationGqlFieldJoinColumnName({ name: fieldMetadataItem.name })];
+
+const combineRelationJoinColumnFilters = ({
+  joinColumnFilters,
+  logicalOperator,
+}: {
+  joinColumnFilters: RecordGqlOperationFilter[];
+  logicalOperator: 'and' | 'or';
+}): RecordGqlOperationFilter => {
+  const [firstJoinColumnFilter] = joinColumnFilters;
+
+  return joinColumnFilters.length === 1 && isDefined(firstJoinColumnFilter)
+    ? firstJoinColumnFilter
+    : { [logicalOperator]: joinColumnFilters };
 };
 
 const buildDirectFieldGqlOperationFilter = ({
@@ -176,6 +285,25 @@ const buildDirectFieldGqlOperationFilter = ({
               } as StringFilter,
             },
           };
+        case RecordFilterOperand.IS:
+          return {
+            [fieldMetadataItem.name]: {
+              eq: recordFilter.value,
+            } as StringFilter,
+          };
+        case RecordFilterOperand.IS_NOT:
+          return {
+            or: [
+              {
+                [fieldMetadataItem.name]: {
+                  neq: recordFilter.value,
+                } as StringFilter,
+              },
+              {
+                [fieldMetadataItem.name]: { is: 'NULL' } as StringFilter,
+              },
+            ],
+          };
         default:
           throw new CustomError(
             `Unknown operand ${recordFilter.operand} for ${filterType} filter`,
@@ -200,16 +328,23 @@ const buildDirectFieldGqlOperationFilter = ({
         case RecordFilterOperand.CONTAINS:
           return {
             [fieldMetadataItem.name]: {
-              like: `%${recordFilter.value}%`,
+              ilike: `%${recordFilter.value}%`,
             } as RawJsonFilter,
           };
         case RecordFilterOperand.DOES_NOT_CONTAIN:
           return {
-            not: {
-              [fieldMetadataItem.name]: {
-                like: `%${recordFilter.value}%`,
-              } as RawJsonFilter,
-            },
+            or: [
+              {
+                not: {
+                  [fieldMetadataItem.name]: {
+                    ilike: `%${recordFilter.value}%`,
+                  } as RawJsonFilter,
+                },
+              },
+              {
+                [fieldMetadataItem.name]: { is: 'NULL' } as RawJsonFilter,
+              },
+            ],
           };
         default:
           throw new Error(
@@ -221,16 +356,23 @@ const buildDirectFieldGqlOperationFilter = ({
         case RecordFilterOperand.CONTAINS:
           return {
             [fieldMetadataItem.name]: {
-              like: `%${recordFilter.value}%`,
+              ilike: `%${recordFilter.value}%`,
             } as FilesFilter,
           };
         case RecordFilterOperand.DOES_NOT_CONTAIN:
           return {
-            not: {
-              [fieldMetadataItem.name]: {
-                like: `%${recordFilter.value}%`,
-              } as FilesFilter,
-            },
+            or: [
+              {
+                not: {
+                  [fieldMetadataItem.name]: {
+                    ilike: `%${recordFilter.value}%`,
+                  } as FilesFilter,
+                },
+              },
+              {
+                [fieldMetadataItem.name]: { is: 'NULL' } as FilesFilter,
+              },
+            ],
           };
         default:
           throw new Error(
@@ -271,6 +413,25 @@ const buildDirectFieldGqlOperationFilter = ({
             {
               [fieldMetadataItem.name]: {
                 lt: end,
+              } as DateFilter,
+            },
+          ],
+        };
+      }
+
+      if (recordFilter.operand === RecordFilterOperand.IS_BETWEEN) {
+        const dateRange = parseDateRangeFilterValueOrThrow(recordFilter.value);
+
+        return {
+          and: [
+            {
+              [fieldMetadataItem.name]: {
+                gte: dateRange.start.toString(),
+              } as DateFilter,
+            },
+            {
+              [fieldMetadataItem.name]: {
+                lt: dateRange.end.add({ days: 1 }).toString(),
               } as DateFilter,
             },
           ],
@@ -393,6 +554,34 @@ const buildDirectFieldGqlOperationFilter = ({
         };
       }
 
+      if (recordFilter.operand === RecordFilterOperand.IS_BETWEEN) {
+        const dateRange = parseDateRangeFilterValueOrThrow(recordFilter.value);
+
+        const timeZone = filterValueDependencies.timeZone ?? 'UTC';
+
+        return {
+          and: [
+            {
+              [fieldMetadataItem.name]: {
+                gte: dateRange.start
+                  .toZonedDateTime(timeZone)
+                  .toInstant()
+                  .toString(),
+              } as DateTimeFilter,
+            },
+            {
+              [fieldMetadataItem.name]: {
+                lt: dateRange.end
+                  .add({ days: 1 })
+                  .toZonedDateTime(timeZone)
+                  .toInstant()
+                  .toString(),
+              } as DateTimeFilter,
+            },
+          ],
+        };
+      }
+
       const operandIsTakingNowAsReference =
         recordFilter.operand === RecordFilterOperand.IS_TODAY ||
         recordFilter.operand === RecordFilterOperand.IS_IN_PAST ||
@@ -441,19 +630,20 @@ const buildDirectFieldGqlOperationFilter = ({
         if (recordFilter.operand === RecordFilterOperand.IS) {
           const timeZone = filterValueDependencies.timeZone ?? 'UTC';
 
-          let parsedPlainDate = null;
+          const parsedDateTime = plainDateOrInstantFilterValueSchema.safeParse(
+            recordFilter.value,
+          );
 
-          try {
-            parsedPlainDate = recordFilter.value.includes('T')
-              ? Temporal.Instant.from(recordFilter.value)
-                  .toZonedDateTimeISO(timeZone)
-                  .toPlainDate()
-              : Temporal.PlainDate.from(recordFilter.value);
-          } catch {
+          if (!parsedDateTime.success) {
             throw new Error(
               `Cannot parse "${recordFilter.value}" for ${filterType} filter`,
             );
           }
+
+          const parsedPlainDate =
+            parsedDateTime.data instanceof Temporal.Instant
+              ? parsedDateTime.data.toZonedDateTimeISO(timeZone).toPlainDate()
+              : parsedDateTime.data;
 
           const zonedDateTime = parsedPlainDate.toZonedDateTime(timeZone);
           const start = zonedDateTime.toInstant();
@@ -475,7 +665,9 @@ const buildDirectFieldGqlOperationFilter = ({
           };
         }
 
-        const resolvedDateTime = Temporal.Instant.from(recordFilter.value);
+        const resolvedDateTime = instantFilterValueSchema.parse(
+          recordFilter.value,
+        );
 
         switch (recordFilter.operand) {
           case RecordFilterOperand.IS_AFTER: {
@@ -504,14 +696,18 @@ const buildDirectFieldGqlOperationFilter = ({
         case RecordFilterOperand.IS:
           return {
             [fieldMetadataItem.name]: {
-              eq: convertRatingToRatingValue(parseFloat(recordFilter.value)),
+              eq: convertRatingToRatingValue(
+                parseNumericFilterValue(recordFilter.value),
+              ),
             } as RatingFilter,
           };
         case RecordFilterOperand.IS_NOT:
           return {
             not: {
               [fieldMetadataItem.name]: {
-                eq: convertRatingToRatingValue(parseFloat(recordFilter.value)),
+                eq: convertRatingToRatingValue(
+                  parseNumericFilterValue(recordFilter.value),
+                ),
               } as RatingFilter,
             },
           };
@@ -519,7 +715,7 @@ const buildDirectFieldGqlOperationFilter = ({
           return {
             [fieldMetadataItem.name]: {
               in: convertGreaterThanOrEqualRatingToArrayOfRatingValues(
-                parseFloat(recordFilter.value),
+                parseNumericFilterValue(recordFilter.value),
               ),
             } as RatingFilter,
           };
@@ -527,7 +723,7 @@ const buildDirectFieldGqlOperationFilter = ({
           return {
             [fieldMetadataItem.name]: {
               in: convertLessThanOrEqualRatingToArrayOfRatingValues(
-                parseFloat(recordFilter.value),
+                parseNumericFilterValue(recordFilter.value),
               ),
             } as RatingFilter,
           };
@@ -541,28 +737,26 @@ const buildDirectFieldGqlOperationFilter = ({
         case RecordFilterOperand.GREATER_THAN_OR_EQUAL:
           return {
             [fieldMetadataItem.name]: {
-              gte: parseFloat(recordFilter.value),
+              gte: parseNumericFilterValue(recordFilter.value),
             } as FloatFilter,
           };
         case RecordFilterOperand.LESS_THAN_OR_EQUAL:
           return {
             [fieldMetadataItem.name]: {
-              lte: parseFloat(recordFilter.value),
+              lte: parseNumericFilterValue(recordFilter.value),
             } as FloatFilter,
           };
         case RecordFilterOperand.IS:
           return {
             [fieldMetadataItem.name]: {
-              eq: parseFloat(recordFilter.value),
+              eq: parseNumericFilterValue(recordFilter.value),
             } as FloatFilter,
           };
         case RecordFilterOperand.IS_NOT:
           return {
-            not: {
-              [fieldMetadataItem.name]: {
-                eq: parseFloat(recordFilter.value),
-              } as FloatFilter,
-            },
+            [fieldMetadataItem.name]: {
+              neq: parseNumericFilterValue(recordFilter.value),
+            } as FloatFilter,
           };
         default:
           throw new Error(
@@ -590,38 +784,50 @@ const buildDirectFieldGqlOperationFilter = ({
           ? [filterValueDependencies?.currentWorkspaceMemberId]
           : []),
         ...(isCurrentRecordSelected
-          ? [filterValueDependencies?.currentRecordId]
+          ? [filterValueDependencies.currentRecord?.id]
           : []),
       ].filter(isDefined);
 
       if (recordIds.length === 0) return;
 
+      const relationFilterJoinColumnNames = getRelationFilterJoinColumnNames({
+        fieldMetadataItem,
+      });
+
+      if (relationFilterJoinColumnNames.length === 0) {
+        return;
+      }
+
       switch (recordFilter.operand) {
         case RecordFilterOperand.IS:
-          return {
-            [fieldMetadataItem.name + 'Id']: {
-              in: recordIds,
-            } as RelationFilter,
-          };
-        case RecordFilterOperand.IS_NOT: {
-          if (!isDefined(recordIds) || recordIds.length === 0) return;
-          return {
-            or: [
-              {
-                not: {
-                  [fieldMetadataItem.name + 'Id']: {
-                    in: recordIds,
-                  } as RelationFilter,
-                },
-              },
-              {
-                [fieldMetadataItem.name + 'Id']: {
-                  is: 'NULL',
-                } as RelationFilter,
-              },
-            ],
-          };
-        }
+          return combineRelationJoinColumnFilters({
+            joinColumnFilters: relationFilterJoinColumnNames.map(
+              (joinColumnName) => ({
+                [joinColumnName]: { in: recordIds } satisfies RelationFilter,
+              }),
+            ),
+            logicalOperator: 'or',
+          });
+        case RecordFilterOperand.IS_NOT:
+          return combineRelationJoinColumnFilters({
+            joinColumnFilters: relationFilterJoinColumnNames.map(
+              (joinColumnName) => ({
+                or: [
+                  {
+                    not: {
+                      [joinColumnName]: {
+                        in: recordIds,
+                      } satisfies RelationFilter,
+                    },
+                  },
+                  {
+                    [joinColumnName]: { is: 'NULL' } satisfies RelationFilter,
+                  },
+                ],
+              }),
+            ),
+            logicalOperator: 'and',
+          });
         default:
           throw new Error(
             `Unknown operand ${recordFilter.operand} for ${filterType} filter`,
@@ -672,30 +878,42 @@ const buildDirectFieldGqlOperationFilter = ({
           case RecordFilterOperand.GREATER_THAN_OR_EQUAL:
             return {
               [fieldMetadataItem.name]: {
-                amountMicros: { gte: parseFloat(recordFilter.value) * 1000000 },
+                amountMicros: {
+                  gte: convertCurrencyAmountToCurrencyMicros(
+                    parseNumericFilterValue(recordFilter.value),
+                  ),
+                },
               } as CurrencyFilter,
             };
           case RecordFilterOperand.LESS_THAN_OR_EQUAL:
             return {
               [fieldMetadataItem.name]: {
-                amountMicros: { lte: parseFloat(recordFilter.value) * 1000000 },
+                amountMicros: {
+                  lte: convertCurrencyAmountToCurrencyMicros(
+                    parseNumericFilterValue(recordFilter.value),
+                  ),
+                },
               } as CurrencyFilter,
             };
           case RecordFilterOperand.IS:
             return {
               [fieldMetadataItem.name]: {
-                amountMicros: { eq: parseFloat(recordFilter.value) * 1000000 },
+                amountMicros: {
+                  eq: convertCurrencyAmountToCurrencyMicros(
+                    parseNumericFilterValue(recordFilter.value),
+                  ),
+                },
               } as CurrencyFilter,
             };
           case RecordFilterOperand.IS_NOT:
             return {
-              not: {
-                [fieldMetadataItem.name]: {
-                  amountMicros: {
-                    eq: parseFloat(recordFilter.value) * 1000000,
-                  },
-                } as CurrencyFilter,
-              },
+              [fieldMetadataItem.name]: {
+                amountMicros: {
+                  neq: convertCurrencyAmountToCurrencyMicros(
+                    parseNumericFilterValue(recordFilter.value),
+                  ),
+                },
+              } as CurrencyFilter,
             };
           default:
             throw new Error(
@@ -967,9 +1185,9 @@ const buildDirectFieldGqlOperationFilter = ({
             };
           } else {
             if (subFieldName === 'addressCountry') {
-              const parsedCountryCodes = JSON.parse(
+              const parsedCountryCodes = arrayOfStringsOrVariablesSchema.parse(
                 recordFilter.value,
-              ) as string[];
+              );
 
               if (
                 recordFilter.value === '[]' ||
@@ -984,7 +1202,7 @@ const buildDirectFieldGqlOperationFilter = ({
                     not: {
                       [fieldMetadataItem.name]: {
                         addressCountry: {
-                          in: JSON.parse(recordFilter.value),
+                          in: parsedCountryCodes,
                         } as AddressFilter,
                       },
                     },
@@ -1175,7 +1393,9 @@ const buildDirectFieldGqlOperationFilter = ({
               return;
             }
 
-            const parsedSources = JSON.parse(recordFilter.value) as string[];
+            const parsedSources = parseActorSourceFilterValue(
+              recordFilter.value,
+            );
 
             return {
               [fieldMetadataItem.name]: {
@@ -1190,7 +1410,9 @@ const buildDirectFieldGqlOperationFilter = ({
               return;
             }
 
-            const parsedSources = JSON.parse(recordFilter.value) as string[];
+            const parsedSources = parseActorSourceFilterValue(
+              recordFilter.value,
+            );
 
             if (parsedSources.length === 0) return;
 
@@ -1347,9 +1569,11 @@ const buildDirectFieldGqlOperationFilter = ({
     }
     case 'PHONES': {
       if (!isSubFieldFilter) {
-        const filterValue = recordFilter.value.replace(/[^0-9]/g, '');
+        const filterValue = recordFilter.value
+          .trim()
+          .replace(PHONE_FILTER_NON_SIGNIFICANT_CHARS, '');
 
-        if (!isNonEmptyString(filterValue)) {
+        if (!CONTAINS_DIGIT.test(filterValue)) {
           return;
         }
 
@@ -1535,7 +1759,7 @@ const buildDirectFieldGqlOperationFilter = ({
     case 'BOOLEAN': {
       return {
         [fieldMetadataItem.name]: {
-          eq: recordFilter.value === 'true',
+          eq: lenientBooleanFilterValueSchema.parse(recordFilter.value),
         } as BooleanFilter,
       };
     }

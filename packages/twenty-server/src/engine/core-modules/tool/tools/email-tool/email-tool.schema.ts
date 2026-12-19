@@ -1,4 +1,4 @@
-import { isValidUuid } from 'twenty-shared/utils';
+import { emailBodyInputSchema, isValidUuid } from 'twenty-shared/utils';
 import { workflowFileSchema } from 'twenty-shared/workflow';
 import { z } from 'zod';
 
@@ -19,17 +19,25 @@ const EmailRecipientsZodSchema = z.object({
     .default(''),
 });
 
-export const EmailToolInputZodSchema = z.object({
+export const EmailToolInputZodSchema = z.strictObject({
   recipients: EmailRecipientsZodSchema.describe(
     'Recipients object with to, cc, and bcc fields (comma-separated)',
   ),
   subject: z.string().describe('The email subject line'),
-  body: z.string().describe('The email body content in HTML format'),
+  body: emailBodyInputSchema.describe(
+    'The email body. Write it as an email document, {"type":"doc","content":[...]}, using the blocks the schema lists: paragraphs, headings, bullet and ordered lists, blockquotes and images, with bold, italic, underline, strike and link marks. A blank line is {"type":"paragraph"} and a line break inside a paragraph is {"type":"hardBreak"}. For plain text with nothing to format, {"type":"text","text":"Hi Alice,\\n\\nThanks"} keeps its line breaks. Write real values: {{...}} placeholders are sent literally.',
+  ),
   connectedAccountId: z
     .string()
     .refine((val) => isValidUuid(val))
     .describe(
-      'The UUID of the connected account to send the email from. Provide this only if you have it; otherwise, leave blank.',
+      'The UUID of the connected account to send the email from. When the user has not said which address to send from, call list_connected_accounts first: if it returns exactly one account use that id, and if it returns several ask the user which one before sending. Leave blank only when no account id could be determined.',
+    )
+    .optional(),
+  fromHandle: z
+    .string()
+    .describe(
+      'The address to send from. Must be the connected account handle or one of its verified aliases. Leave blank to send from the connected account handle.',
     )
     .optional(),
   files: z

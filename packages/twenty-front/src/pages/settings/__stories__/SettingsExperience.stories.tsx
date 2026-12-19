@@ -1,4 +1,5 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import { HttpResponse, http } from 'msw';
 
 import {
   PageDecorator,
@@ -6,8 +7,21 @@ import {
 } from '~/testing/decorators/PageDecorator';
 import { graphqlMocks } from '~/testing/graphqlMocks';
 
-import { within } from 'storybook/test';
+import { currentUserWorkspaceState } from '@/auth/states/currentUserWorkspaceState';
+import { currentWorkspaceState } from '@/auth/states/currentWorkspaceState';
+import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
+import { expect, userEvent, within } from 'storybook/test';
+import { REACT_APP_SERVER_BASE_URL } from '~/config';
+import {
+  FeatureFlagKey,
+  PermissionFlagType,
+} from '~/generated-metadata/graphql';
 import { SettingsExperience } from '~/pages/settings/profile/appearance/components/SettingsExperience';
+import { mockedClientConfig } from '~/testing/mock-data/config';
+import {
+  mockCurrentWorkspace,
+  mockedUserData,
+} from '~/testing/mock-data/users';
 
 const meta: Meta<PageDecoratorArgs> = {
   title: 'Pages/Settings/SettingsExperience',
@@ -16,7 +30,7 @@ const meta: Meta<PageDecoratorArgs> = {
   args: { routePath: '/settings/experience' },
   parameters: {
     msw: graphqlMocks,
-    date: new Date(2021, 1, 1),
+    date: new Date('2021-02-01T00:00:00.000Z'),
   },
 };
 
@@ -33,66 +47,53 @@ export const Default: Story = {
     });
 
     await canvas.findByText('Formats');
+    await expect(
+      canvas.queryByRole('link', { name: 'Notifications' }),
+    ).not.toBeInTheDocument();
   },
 };
 
-// TEMP_DISABLED_TEST: Temporarily commented out due to test failure
-// export const DateTimeSettingsTimeFormat: Story = {
-//   play: async ({ canvasElement }) => {
-//     const canvas = within(canvasElement.ownerDocument.body);
+export const NotificationsTab: Story = {
+  beforeEach: () => {
+    jotaiStore.set(currentWorkspaceState.atom, {
+      ...mockCurrentWorkspace,
+      featureFlags: [
+        { key: FeatureFlagKey.IS_AI_CHAT_INBOX_ENABLED, value: true },
+      ],
+    });
+    jotaiStore.set(currentUserWorkspaceState.atom, {
+      ...mockedUserData.currentUserWorkspace,
+      permissionFlags: [PermissionFlagType.AI],
+    });
+  },
+  parameters: {
+    msw: {
+      handlers: [
+        http.get(`${REACT_APP_SERVER_BASE_URL}/client-config`, () =>
+          HttpResponse.json({
+            ...mockedClientConfig,
+            webPushVapidPublicKey: 'story-vapid-public-key',
+          }),
+        ),
+        ...graphqlMocks.handlers,
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
 
-//     await canvas.findByText('Formats');
+    await userEvent.click(
+      await canvas.findByRole(
+        'link',
+        { name: 'Notifications' },
+        { timeout: 3000 },
+      ),
+    );
 
-//     const timeFormatSelect = await canvas.findByText('24h (05:30)');
-
-//     await userEvent.click(timeFormatSelect);
-
-//     const timeFormatOptions = await canvas.findByText('12h (5:30 AM)');
-
-//     await userEvent.click(timeFormatOptions);
-
-//     await canvas.findByText('12h (5:30 AM)');
-//   },
-// };
-
-// TEMP_DISABLED_TEST: Temporarily commented out due to test failure
-// export const DateTimeSettingsTimezone: Story = {
-//   play: async ({ canvasElement }) => {
-//     const canvas = within(canvasElement.ownerDocument.body);
-
-//     await canvas.findByText('Formats');
-
-//     const timezoneSelect = await canvas.findByText(
-//       '(GMT-04:00) Eastern Daylight Time - New York',
-//     );
-
-//     await userEvent.click(timezoneSelect);
-
-//     const systemSettingsOptions = await canvas.findByText(
-//       '(GMT-11:00) Niue Time',
-//     );
-
-//     await userEvent.click(systemSettingsOptions);
-
-//     await canvas.findByText('(GMT-11:00) Niue Time');
-//   },
-// };
-
-// TEMP_DISABLED_TEST: Temporarily commented out due to test failure
-// export const DateTimeSettingsDateFormat: Story = {
-//   play: async ({ canvasElement }) => {
-//     const canvas = within(canvasElement.ownerDocument.body);
-
-//     await canvas.findByText('Formats');
-
-//     const timeFormatSelect = await canvas.findByText('12 Mar, 2024');
-
-//     await userEvent.click(timeFormatSelect);
-
-//     const timeFormatOptions = await canvas.findByText('Mar 12, 2024');
-
-//     await userEvent.click(timeFormatOptions);
-
-//     await canvas.findByText('Mar 12, 2024');
-//   },
-// };
+    await canvas.findByText('Notify me about');
+    await expect(canvas.queryByText('Formats')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('switch', { name: 'Push for Mentions' }),
+    ).toBeInTheDocument();
+  },
+};

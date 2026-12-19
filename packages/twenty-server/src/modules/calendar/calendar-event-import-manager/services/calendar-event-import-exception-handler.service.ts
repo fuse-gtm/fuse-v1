@@ -7,8 +7,8 @@ import {
   ConnectedAccountRefreshAccessTokenExceptionCode,
 } from 'src/engine/metadata-modules/connected-account/exceptions/connected-account-refresh-tokens.exception';
 import {
-  type TwentyORMException,
-  TwentyORMExceptionCode,
+  type TwentyOrmException,
+  TwentyOrmExceptionCode,
 } from 'src/engine/twenty-orm/exceptions/twenty-orm.exception';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
@@ -42,7 +42,7 @@ export class CalendarEventImportErrorHandlerService {
   public async handleDriverException(
     exception:
       | CalendarEventImportDriverException
-      | TwentyORMException
+      | TwentyOrmException
       | ConnectedAccountRefreshAccessTokenException,
     syncStep: CalendarEventImportSyncStep,
     calendarChannel: Pick<CalendarChannelEntity, 'id' | 'throttleFailureCount'>,
@@ -56,13 +56,15 @@ export class CalendarEventImportErrorHandlerService {
           workspaceId,
         );
         break;
-      case TwentyORMExceptionCode.QUERY_READ_TIMEOUT:
+      case TwentyOrmExceptionCode.QUERY_READ_TIMEOUT:
+      case TwentyOrmExceptionCode.TRANSIENT_DATABASE_ERROR:
       case CalendarEventImportDriverExceptionCode.TEMPORARY_ERROR:
       case ConnectedAccountRefreshAccessTokenExceptionCode.TEMPORARY_NETWORK_ERROR:
         await this.handleTemporaryException(
           syncStep,
           calendarChannel,
           workspaceId,
+          exception,
         );
         break;
       case CalendarEventImportDriverExceptionCode.INSUFFICIENT_PERMISSIONS:
@@ -109,6 +111,7 @@ export class CalendarEventImportErrorHandlerService {
     syncStep: CalendarEventImportSyncStep,
     calendarChannel: Pick<CalendarChannelEntity, 'id' | 'throttleFailureCount'>,
     workspaceId: string,
+    exception: { message: string },
   ): Promise<void> {
     if (
       calendarChannel.throttleFailureCount >= CALENDAR_THROTTLE_MAX_ATTEMPTS
@@ -119,7 +122,7 @@ export class CalendarEventImportErrorHandlerService {
       );
 
       const calendarEventImportException = new CalendarEventImportException(
-        `Temporary error occurred ${CALENDAR_THROTTLE_MAX_ATTEMPTS} times while importing calendar events for calendar channel ${calendarChannel.id} in workspace ${workspaceId} with throttleFailureCount ${calendarChannel.throttleFailureCount}`,
+        `Temporary error occurred ${CALENDAR_THROTTLE_MAX_ATTEMPTS} times while importing calendar events for calendar channel ${calendarChannel.id} in workspace ${workspaceId} with throttleFailureCount ${calendarChannel.throttleFailureCount}: ${exception.message}`,
         CalendarEventImportExceptionCode.UNKNOWN,
       );
 
@@ -130,6 +133,7 @@ export class CalendarEventImportErrorHandlerService {
             calendarChannelId: calendarChannel.id,
             syncStep,
             throttleFailureCount: calendarChannel.throttleFailureCount,
+            exceptionMessage: exception.message,
           },
           workspace: {
             id: workspaceId,

@@ -52,7 +52,12 @@ export class CodeInterpreterDriverFactory extends DriverFactoryBase<CodeInterpre
           );
         }
 
-        return new LocalDriver({ timeoutMs });
+        return new LocalDriver({
+          timeoutMs,
+          idleTimeoutMs: this.twentyConfigService.get(
+            'CODE_INTERPRETER_IDLE_TIMEOUT_MS',
+          ),
+        });
       }
 
       case CodeInterpreterDriverType.E_2_B: {
@@ -66,6 +71,7 @@ export class CodeInterpreterDriverFactory extends DriverFactoryBase<CodeInterpre
 
         return new E2BDriver({
           apiKey,
+          template: this.twentyConfigService.get('E2B_TEMPLATE'),
           timeoutMs,
           idleTimeoutMs: this.twentyConfigService.get(
             'CODE_INTERPRETER_IDLE_TIMEOUT_MS',

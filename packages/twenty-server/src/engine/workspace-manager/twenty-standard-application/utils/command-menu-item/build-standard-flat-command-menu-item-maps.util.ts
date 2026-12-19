@@ -1,9 +1,9 @@
 import { TWENTY_STANDARD_APPLICATION_UNIVERSAL_IDENTIFIER } from 'twenty-shared/application';
 import { isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
+import { v7 } from 'uuid';
 
 import { type FlatCommandMenuItemMaps } from 'src/engine/metadata-modules/flat-command-menu-item/types/flat-command-menu-item-maps.type';
-import { buildNavigationFlatCommandMenuItem } from 'src/engine/metadata-modules/flat-command-menu-item/utils/build-navigation-flat-command-menu-item.util';
+import { buildObjectNavigationFlatCommandMenuItem } from 'src/engine/metadata-modules/flat-command-menu-item/utils/build-object-navigation-flat-command-menu-item.util';
 import { seedCompareObjectMetadataForNavigationPosition } from 'src/engine/metadata-modules/flat-command-menu-item/utils/seed-compare-object-metadata-for-navigation-position.util';
 import { createEmptyFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/constant/create-empty-flat-entity-maps.constant';
 import { type FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
@@ -35,7 +35,7 @@ export const buildStandardFlatCommandMenuItemMaps = ({
   for (const commandMenuItemName of STANDARD_COMMAND_MENU_ITEM_NAMES) {
     const flatCommandMenuItem = createStandardCommandMenuItemFlatMetadata({
       commandMenuItemName,
-      commandMenuItemId: v4(),
+      commandMenuItemId: v7(),
       workspaceId,
       twentyStandardApplicationId,
       dependencyFlatEntityMaps: {
@@ -54,7 +54,13 @@ export const buildStandardFlatCommandMenuItemMaps = ({
     flatObjectMetadataMaps.byUniversalIdentifier,
   )
     .filter(isDefined)
-    .filter((flatObject) => flatObject.isActive)
+    .filter(
+      (flatObject) =>
+        flatObject.isActive &&
+        !flatObject.disabledObjectPermissionActions?.includes(
+          'canReadObjectRecords',
+        ),
+    )
     .sort(seedCompareObjectMetadataForNavigationPosition);
 
   const maxStandardPosition = Object.values(
@@ -69,9 +75,9 @@ export const buildStandardFlatCommandMenuItemMaps = ({
   for (const flatObject of activeObjects) {
     const position = nextPosition++;
 
-    const navigationItem = buildNavigationFlatCommandMenuItem({
+    const navigationItem = buildObjectNavigationFlatCommandMenuItem({
       objectMetadata: flatObject,
-      commandMenuItemId: v4(),
+      commandMenuItemId: v7(),
       applicationId: twentyStandardApplicationId,
       applicationUniversalIdentifier:
         TWENTY_STANDARD_APPLICATION_UNIVERSAL_IDENTIFIER,

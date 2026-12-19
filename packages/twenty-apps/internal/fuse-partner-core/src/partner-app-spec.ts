@@ -1,4 +1,4 @@
-import { type PartnerAppSpec } from 'twenty-shared/application';
+import { type PartnerAppSpec } from 'twenty-shared/application/partnerAppSpecType';
 import {
   APPLICATION_UNIVERSAL_IDENTIFIER,
   DEFAULT_ROLE_UNIVERSAL_IDENTIFIER,
@@ -58,7 +58,7 @@ export const fusePartnerCoreSpec: PartnerAppSpec = {
         { universalIdentifier: FIELD_IDS.company.commercialModels },
         { universalIdentifier: FIELD_IDS.company.partnerStatus },
         { universalIdentifier: FIELD_IDS.company.partnerProfiles },
-      ] as any,
+      ],
     },
     {
       objectUniversalIdentifier: STANDARD_OBJECT_IDS.person,
@@ -66,7 +66,7 @@ export const fusePartnerCoreSpec: PartnerAppSpec = {
         { universalIdentifier: FIELD_IDS.person.isPartnerContact },
         { universalIdentifier: FIELD_IDS.person.partnerRole },
         { universalIdentifier: FIELD_IDS.person.partnerProfiles },
-      ] as any,
+      ],
     },
     {
       objectUniversalIdentifier: STANDARD_OBJECT_IDS.opportunity,
@@ -75,14 +75,14 @@ export const fusePartnerCoreSpec: PartnerAppSpec = {
         { universalIdentifier: FIELD_IDS.opportunity.attributionStatus },
         { universalIdentifier: FIELD_IDS.opportunity.attributionNotes },
         { universalIdentifier: FIELD_IDS.opportunity.sourcedPartnerProfile },
-      ] as any,
+      ],
     },
   ],
   customObjects: [
     { universalIdentifier: OBJECT_IDS.partnerProfile },
     { universalIdentifier: OBJECT_IDS.partnerProgram },
     { universalIdentifier: OBJECT_IDS.partnerEnrollment },
-  ] as any,
+  ],
   relationFields: [
     { universalIdentifier: FIELD_IDS.partnerProfile.company },
     { universalIdentifier: FIELD_IDS.partnerProfile.primaryContact },
@@ -91,20 +91,20 @@ export const fusePartnerCoreSpec: PartnerAppSpec = {
     { universalIdentifier: FIELD_IDS.partnerProgram.enrollments },
     { universalIdentifier: FIELD_IDS.partnerEnrollment.partnerProfile },
     { universalIdentifier: FIELD_IDS.partnerEnrollment.partnerProgram },
-  ] as any,
-  roles: [{ universalIdentifier: DEFAULT_ROLE_UNIVERSAL_IDENTIFIER }] as any,
+  ],
+  roles: [{ universalIdentifier: DEFAULT_ROLE_UNIVERSAL_IDENTIFIER }],
   views: [
     { universalIdentifier: VIEW_IDS.partnerProfiles },
     { universalIdentifier: VIEW_IDS.activeEnrollments },
     { universalIdentifier: VIEW_IDS.partnerPrograms },
-  ] as any,
+  ],
   pageLayouts: [],
   navigationMenuItems: [
     { universalIdentifier: NAVIGATION_IDS.folder },
     { universalIdentifier: NAVIGATION_IDS.partnerProfiles },
     { universalIdentifier: NAVIGATION_IDS.activeEnrollments },
     { universalIdentifier: NAVIGATION_IDS.partnerPrograms },
-  ] as any,
+  ],
   frontComponents: [],
   logicFunctions: [
     {
@@ -116,7 +116,7 @@ export const fusePartnerCoreSpec: PartnerAppSpec = {
       handlerName: 'default.config.handler',
       toolInputSchema: {},
     },
-  ] as any,
+  ],
   skills: [],
   agents: [],
   installHooks: {

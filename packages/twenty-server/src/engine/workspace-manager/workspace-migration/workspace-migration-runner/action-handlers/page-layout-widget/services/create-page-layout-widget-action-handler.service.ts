@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 
+import {
+  type GridPosition,
+  PageLayoutTabLayoutMode,
+} from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
+import { v7 } from 'uuid';
 
 import { WorkspaceMigrationRunnerActionHandler } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-runner/interfaces/workspace-migration-runner-action-handler-service.interface';
 
@@ -18,6 +22,13 @@ import {
   WorkspaceMigrationActionRunnerContext,
 } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-runner/types/workspace-migration-action-runner-args.type';
 
+const DEFAULT_LEGACY_GRID_POSITION: GridPosition = {
+  row: 0,
+  column: 0,
+  rowSpan: 1,
+  columnSpan: 12,
+};
+
 @Injectable()
 export class CreatePageLayoutWidgetActionHandlerService extends WorkspaceMigrationRunnerActionHandler(
   'create',
@@ -33,29 +44,6 @@ export class CreatePageLayoutWidgetActionHandlerService extends WorkspaceMigrati
     flatApplication,
     workspaceId,
   }: WorkspaceMigrationActionRunnerArgs<UniversalCreatePageLayoutWidgetAction>): Promise<FlatCreatePageLayoutWidgetAction> {
-    const { pageLayoutTabId, objectMetadataId } =
-      resolveUniversalRelationIdentifiersToIds({
-        flatEntityMaps: allFlatEntityMaps,
-        metadataName: action.metadataName,
-        universalForeignKeyValues: action.flatEntity,
-      });
-
-    const configuration =
-      fromUniversalConfigurationToFlatPageLayoutWidgetConfiguration({
-        universalConfiguration: action.flatEntity.universalConfiguration,
-        flatFieldMetadataMaps: allFlatEntityMaps.flatFieldMetadataMaps,
-        flatFrontComponentMaps: allFlatEntityMaps.flatFrontComponentMaps,
-        flatViewMaps: allFlatEntityMaps.flatViewMaps,
-        flatViewFieldGroupMaps: allFlatEntityMaps.flatViewFieldGroupMaps,
-      });
-
-    const overrides = isDefined(action.flatEntity.universalOverrides)
-      ? fromUniversalOverridesToPageLayoutWidgetOverrides({
-          universalOverrides: action.flatEntity.universalOverrides,
-          flatPageLayoutTabMaps: allFlatEntityMaps.flatPageLayoutTabMaps,
-        })
-      : null;
-
     const emptyUniversalForeignKeyAggregators =
       getUniversalFlatEntityEmptyForeignKeyAggregators({
         metadataName: 'pageLayoutWidget',
@@ -63,17 +51,49 @@ export class CreatePageLayoutWidgetActionHandlerService extends WorkspaceMigrati
 
     return {
       ...action,
-      flatEntity: {
-        ...action.flatEntity,
-        configuration,
-        overrides,
-        pageLayoutTabId,
-        objectMetadataId,
-        applicationId: flatApplication.id,
-        id: action.id ?? v4(),
-        workspaceId,
-        ...emptyUniversalForeignKeyAggregators,
-      },
+      flatEntities: this.transpileUniversalFlatEntitiesOrThrow({
+        universalFlatEntities: action.flatEntities,
+        transpileUniversalFlatEntity: (universalFlatEntity) => {
+          const { pageLayoutTabId, objectMetadataId } =
+            resolveUniversalRelationIdentifiersToIds({
+              flatEntityMaps: allFlatEntityMaps,
+              metadataName: action.metadataName,
+              universalForeignKeyValues: universalFlatEntity,
+            });
+
+          const configuration =
+            fromUniversalConfigurationToFlatPageLayoutWidgetConfiguration({
+              universalConfiguration:
+                universalFlatEntity.universalConfiguration,
+              flatFieldMetadataMaps: allFlatEntityMaps.flatFieldMetadataMaps,
+              flatFrontComponentMaps: allFlatEntityMaps.flatFrontComponentMaps,
+              flatViewMaps: allFlatEntityMaps.flatViewMaps,
+              flatViewFieldGroupMaps: allFlatEntityMaps.flatViewFieldGroupMaps,
+            });
+
+          const overrides = isDefined(universalFlatEntity.universalOverrides)
+            ? fromUniversalOverridesToPageLayoutWidgetOverrides({
+                universalOverrides: universalFlatEntity.universalOverrides,
+                flatPageLayoutTabMaps: allFlatEntityMaps.flatPageLayoutTabMaps,
+              })
+            : null;
+
+          return {
+            ...universalFlatEntity,
+            configuration,
+            overrides,
+            pageLayoutTabId,
+            objectMetadataId,
+            applicationId: flatApplication.id,
+            id:
+              action.createdEntityIdByUniversalIdentifier?.[
+                universalFlatEntity.universalIdentifier
+              ] ?? v7(),
+            workspaceId,
+            ...emptyUniversalForeignKeyAggregators,
+          };
+        },
+      }),
     };
   }
 
@@ -81,11 +101,22 @@ export class CreatePageLayoutWidgetActionHandlerService extends WorkspaceMigrati
     context: WorkspaceMigrationActionRunnerContext<FlatCreatePageLayoutWidgetAction>,
   ): Promise<void> {
     const { flatAction, queryRunner } = context;
-    const { flatEntity } = flatAction;
 
     await this.insertFlatEntitiesInRepository({
       queryRunner,
-      flatEntities: [flatEntity],
+      flatEntities: flatAction.flatEntities.map((flatEntity) => ({
+        ...flatEntity,
+        gridPosition:
+          flatEntity.gridPosition ??
+          (flatEntity.position?.layoutMode === PageLayoutTabLayoutMode.GRID
+            ? {
+                row: flatEntity.position.row,
+                column: flatEntity.position.column,
+                rowSpan: flatEntity.position.rowSpan,
+                columnSpan: flatEntity.position.columnSpan,
+              }
+            : DEFAULT_LEGACY_GRID_POSITION),
+      })),
     });
   }
 

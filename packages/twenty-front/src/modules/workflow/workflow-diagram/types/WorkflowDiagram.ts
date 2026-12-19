@@ -3,7 +3,7 @@ import {
   type WorkflowRunStepStatus,
   type WorkflowTriggerType,
 } from '@/workflow/types/Workflow';
-import { type WorkflowStepConnectionOptions } from '@/workflow/workflow-diagram/workflow-iterator/types/WorkflowStepConnectionOptions';
+import { type WorkflowStepConnectionOptions } from '@/workflow/workflow-diagram/types/WorkflowStepConnectionOptions';
 import { type MessageDescriptor } from '@lingui/core';
 import {
   type Connection,
@@ -48,21 +48,20 @@ export type WorkflowDiagramNodeDefaultHandleOptions = {
 export type WorkflowDiagramStepNodeData =
   | {
       nodeType: 'trigger';
+      targetHandleIds?: string[];
       triggerType: WorkflowTriggerType;
       name: string;
       icon?: string;
+      eventUniversalIdentifier?: string;
       runStatus?: WorkflowRunStepStatus;
       hasNextStepIds: boolean;
       stepId: string;
       defaultHandleOptions?: WorkflowDiagramNodeDefaultHandleOptions;
       rightHandleOptions?: WorkflowDiagramNodeRightHandleOptions;
-      position: {
-        x: number;
-        y: number;
-      };
     }
   | {
       nodeType: 'action';
+      targetHandleIds?: string[];
       actionType: WorkflowActionType;
       name: string;
       logicFunctionId?: string;
@@ -71,10 +70,6 @@ export type WorkflowDiagramStepNodeData =
       stepId: string;
       defaultHandleOptions?: WorkflowDiagramNodeDefaultHandleOptions;
       rightHandleOptions?: WorkflowDiagramNodeRightHandleOptions;
-      position: {
-        x: number;
-        y: number;
-      };
     };
 
 export type WorkflowRunDiagramStepNodeData = Exclude<
@@ -86,10 +81,6 @@ export type WorkflowRunDiagramStepNodeData = Exclude<
 
 export type WorkflowDiagramEmptyTriggerNodeData = {
   nodeType: 'empty-trigger';
-  position: {
-    x: number;
-    y: number;
-  };
 };
 
 export type WorkflowDiagramNodeData =
@@ -109,13 +100,16 @@ export type WorkflowDiagramEdgeLabelOptions = {
 
 export type WorkflowDiagramEdgePathStrategy =
   | 'smooth-step-path-to-target'
-  | 'bypass-source-node-on-right-side';
+  | 'bypass-source-node-on-right-side'
+  | 'parallel-edge';
 
 export type WorkflowDiagramDefaultEdgeData = {
   edgeType: 'default';
+  sourceConnectionOptions?: WorkflowStepConnectionOptions;
   edgeExecutionStatus?: StepStatus;
   labelOptions?: WorkflowDiagramEdgeLabelOptions;
   edgePathStrategy?: WorkflowDiagramEdgePathStrategy;
+  parallelEdgeOffset?: number;
 };
 
 export type WorkflowDiagramEdgeData = WorkflowDiagramDefaultEdgeData;

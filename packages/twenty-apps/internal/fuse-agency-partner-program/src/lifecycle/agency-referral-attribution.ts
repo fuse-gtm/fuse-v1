@@ -242,12 +242,7 @@ export type AgencyReferralRollupCounters = {
 
 export const mergeAgencyReferralRollupDelta = (
   current: AgencyReferralRollupCounters | undefined,
-  delta: Required<
-    Pick<
-      AgencyReferralRollupCounters,
-      'leadCount' | 'saleCount' | 'revenueCents'
-    >
-  >,
+  delta: Record<keyof AgencyReferralRollupCounters, number>,
 ) => ({
   leadCount: (current?.leadCount ?? 0) + delta.leadCount,
   saleCount: (current?.saleCount ?? 0) + delta.saleCount,

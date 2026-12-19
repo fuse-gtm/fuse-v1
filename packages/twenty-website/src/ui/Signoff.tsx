@@ -7,6 +7,8 @@ import { Body } from './Body';
 import { GuideCrosshair } from './GuideCrosshair';
 import { Heading } from './Heading';
 import { SectionShell } from './SectionShell';
+import { Measure } from './Measure';
+import { ButtonRow } from './ButtonRow';
 
 type SignoffCrosshairSide = 'left' | 'right';
 
@@ -37,11 +39,7 @@ const Subline = styled.div`
   width: 100%;
 `;
 
-const Actions = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${spacing(3)};
-  justify-content: center;
+const Actions = styled(ButtonRow)`
   margin-top: ${spacing(6)};
 `;
 
@@ -72,9 +70,11 @@ export function Signoff({
       scheme={scheme}
     >
       <SignoffStack>
-        <Heading as="h2" size="lg" weight="light">
-          {heading}
-        </Heading>
+        <Measure from="base" maxPx={615}>
+          <Heading as="h2" size="lg" weight="light">
+            {heading}
+          </Heading>
+        </Measure>
         <Subline>
           <Body muted size="sm">
             {body}

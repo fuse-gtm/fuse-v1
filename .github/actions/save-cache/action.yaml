@@ -1,4 +1,5 @@
 name: Save cache
+description: Save the build cache for reuse in CI.
 inputs:
   key:
     required: true

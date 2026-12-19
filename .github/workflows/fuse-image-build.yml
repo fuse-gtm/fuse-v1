@@ -58,12 +58,13 @@ jobs:
 
       - name: Compute image metadata
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
         run: |
           set -euo pipefail
           IMAGE_REPO="ghcr.io/fuse-gtm/fuse-v1"
           SHORT_SHA="$(git rev-parse --short=10 HEAD)"
 
-          INPUT_TAG="${{ github.event.inputs.image_tag }}"
           if [ -n "${INPUT_TAG}" ]; then
             IMAGE_TAG="${INPUT_TAG}"
           else

@@ -1,78 +1,86 @@
 import { SettingsDiscoveryHeroCard } from '@/settings/components/SettingsDiscoveryHeroCard';
-import { useHasPermissionFlag } from '@/settings/roles/hooks/useHasPermissionFlag';
 import { SettingsPageContainer } from '@/settings/components/SettingsPageContainer';
+import { SETTINGS_DEVELOPERS_TABS } from '@/settings/developers/constants/SettingsDevelopersTabs';
 import { SettingsPageLayout } from '@/settings/components/layout/SettingsPageLayout';
 import { SettingsTabBar } from '@/settings/components/layout/SettingsTabBar';
 import { useSettingsActiveTabId } from '@/settings/components/layout/useSettingsActiveTabId';
-import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
 import { useLingui } from '@lingui/react/macro';
+import { Navigate, useLocation } from 'react-router-dom';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath } from 'twenty-shared/utils';
-import { IconApps, IconCode, IconDownload, IconPlug } from 'twenty-ui/icon';
-import { Section } from 'twenty-ui/layout';
+import { Section } from 'twenty-ui/components/layout';
+import { IconSparkle2 } from 'twenty-ui/icon';
 import coverDark from '~/pages/settings/applications/assets/cover-dark.png';
 import coverLight from '~/pages/settings/applications/assets/cover-light.png';
-import {
-  FeatureFlagKey,
-  PermissionFlagType,
-} from '~/generated-metadata/graphql';
 import { SettingsApplicationsAvailableTab } from '~/pages/settings/applications/tabs/SettingsApplicationsAvailableTab';
-import { SettingsApplicationsDeveloperTab } from '~/pages/settings/applications/tabs/SettingsApplicationsDeveloperTab';
-import { SettingsApplicationsInstalledTab } from '~/pages/settings/applications/tabs/SettingsApplicationsInstalledTab';
+import { SettingsApplicationsInstalledAppsSection } from '@/settings/applications/components/SettingsApplicationsInstalledAppsSection';
+import { SETTINGS_APPLICATIONS_PAGE } from '@/settings/applications/constants/SettingsApplicationsPage';
+import { SETTINGS_APPLICATIONS_TABS } from '@/settings/applications/constants/SettingsApplicationsTabs';
 
-const APPLICATIONS_TAB_LIST_ID = 'applications-tab-list';
 const APPLICATIONS_HERO_INSTANCE_ID_PREFIX = 'settings-applications-hero';
+// Docs and older links still point to the developer tab that moved to the Developers page
+const LEGACY_DEVELOPER_TAB_HASH = '#developer';
+
+const MARKETPLACE_TAB =
+  SETTINGS_APPLICATIONS_PAGE.tabs[
+    SETTINGS_APPLICATIONS_TABS.TABS_IDS.MARKETPLACE
+  ];
+const INSTALLED_TAB =
+  SETTINGS_APPLICATIONS_PAGE.tabs[
+    SETTINGS_APPLICATIONS_TABS.TABS_IDS.INSTALLED
+  ];
 
 export const SettingsApplications = () => {
   const { t } = useLingui();
-
-  const hasDeveloperAccess = useHasPermissionFlag(
-    PermissionFlagType.API_KEYS_AND_WEBHOOKS,
-  );
-
-  const isMarketplaceSettingTabVisible = useIsFeatureEnabled(
-    FeatureFlagKey.IS_MARKETPLACE_SETTING_TAB_VISIBLE,
-  );
+  const location = useLocation();
 
   const tabs = [
-    ...(isMarketplaceSettingTabVisible
-      ? [{ id: 'marketplace', title: t`Marketplace`, Icon: IconDownload }]
-      : []),
-    { id: 'installed', title: t`Installed`, Icon: IconApps },
-    ...(hasDeveloperAccess
-      ? [{ id: 'developer', title: t`Developer`, Icon: IconCode }]
-      : []),
+    {
+      id: SETTINGS_APPLICATIONS_TABS.TABS_IDS.MARKETPLACE,
+      title: t(MARKETPLACE_TAB.label),
+      Icon: MARKETPLACE_TAB.Icon,
+      pill: t`Beta`,
+    },
+    {
+      id: SETTINGS_APPLICATIONS_TABS.TABS_IDS.INSTALLED,
+      title: t(INSTALLED_TAB.label),
+      Icon: INSTALLED_TAB.Icon,
+    },
   ];
 
   const activeTabId = useSettingsActiveTabId(
-    APPLICATIONS_TAB_LIST_ID,
+    SETTINGS_APPLICATIONS_TABS.COMPONENT_INSTANCE_ID,
     tabs.map((tab) => tab.id),
   );
 
   const renderActiveTabContent = () => {
     switch (activeTabId) {
-      case 'marketplace':
+      case SETTINGS_APPLICATIONS_TABS.TABS_IDS.MARKETPLACE:
         return <SettingsApplicationsAvailableTab />;
-      case 'installed':
-        return <SettingsApplicationsInstalledTab />;
-      case 'developer':
-        return <SettingsApplicationsDeveloperTab />;
+      case SETTINGS_APPLICATIONS_TABS.TABS_IDS.INSTALLED:
+        return <SettingsApplicationsInstalledAppsSection />;
       default:
-        return isMarketplaceSettingTabVisible ? (
-          <SettingsApplicationsAvailableTab />
-        ) : (
-          <SettingsApplicationsInstalledTab />
-        );
+        return <SettingsApplicationsAvailableTab />;
     }
   };
+
+  if (location.hash === LEGACY_DEVELOPER_TAB_HASH) {
+    return (
+      <Navigate
+        to={`${getSettingsPath(SettingsPath.Developers)}${location.search}#${SETTINGS_DEVELOPERS_TABS.TABS_IDS.APPS}`}
+        replace
+      />
+    );
+  }
 
   return (
     <SettingsPageLayout
       title={t`Applications`}
       secondaryBar={
         <SettingsTabBar
+          aria-label={t`Applications`}
           tabs={tabs}
-          componentInstanceId={APPLICATIONS_TAB_LIST_ID}
+          componentInstanceId={SETTINGS_APPLICATIONS_TABS.COMPONENT_INSTANCE_ID}
         />
       }
       links={[
@@ -84,34 +92,23 @@ export const SettingsApplications = () => {
       ]}
     >
       <SettingsPageContainer>
-        <Section>
+        <Section.Root>
           <SettingsDiscoveryHeroCard
             lightSrc={coverLight}
             darkSrc={coverDark}
             instanceIdPrefix={APPLICATIONS_HERO_INSTANCE_ID_PREFIX}
             tabs={[
               {
-                id: 'browse',
-                title: t`Browse`,
-                Icon: IconDownload,
-                vimeoId: '1185416793',
-              },
-              {
-                id: 'install',
-                title: t`Install`,
-                Icon: IconApps,
-                vimeoId: '1185416793',
-              },
-              {
-                id: 'develop',
-                title: t`Develop`,
-                Icon: IconPlug,
-                vimeoId: '1185416793',
+                id: 'app_marketplace_walkthrough',
+                title: t`Walkthrough`,
+                Icon: IconSparkle2,
+                vimeoId: '1217964666',
+                hasSound: true,
               },
             ]}
             playButtonAriaLabel={t`Watch apps demo`}
           />
-        </Section>
+        </Section.Root>
         {renderActiveTabContent()}
       </SettingsPageContainer>
     </SettingsPageLayout>

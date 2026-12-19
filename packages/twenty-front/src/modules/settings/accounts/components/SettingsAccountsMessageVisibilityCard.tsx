@@ -1,7 +1,7 @@
-import { SettingsAccountsRadioSettingsCard } from '@/settings/accounts/components/SettingsAccountsRadioSettingsCard';
 import { SettingsAccountsVisibilityIcon } from '@/settings/accounts/components/SettingsAccountsVisibilityIcon';
+import { SettingsRadioSettingsCard } from '@/settings/components/SettingsRadioSettingsCard';
 import { msg } from '@lingui/core/macro';
-import { MessageChannelVisibility } from '~/generated/graphql';
+import { MessageChannelVisibility } from '~/generated-metadata/graphql';
 
 type SettingsAccountsMessageVisibilityCardProps = {
   onChange: (nextValue: MessageChannelVisibility) => void;
@@ -45,13 +45,25 @@ const inboxSettingsVisibilityOptions = [
       />
     ),
   },
+  {
+    title: msg`None`,
+    description: msg`Other workspace members won’t see messages from this mailbox.`,
+    value: MessageChannelVisibility.NONE,
+    cardMedia: (
+      <SettingsAccountsVisibilityIcon
+        metadata="inactive"
+        subject="inactive"
+        body="inactive"
+      />
+    ),
+  },
 ];
 
 export const SettingsAccountsMessageVisibilityCard = ({
   onChange,
   value = MessageChannelVisibility.SHARE_EVERYTHING,
 }: SettingsAccountsMessageVisibilityCardProps) => (
-  <SettingsAccountsRadioSettingsCard
+  <SettingsRadioSettingsCard
     name="message-visibility"
     options={inboxSettingsVisibilityOptions}
     value={value}

@@ -1,10 +1,10 @@
+import { FieldMetadataType } from '@/types/FieldMetadataType';
 import { isDefined } from '@/utils';
 import { isObject } from 'class-validator';
-import { FieldMetadataType } from '@/types/FieldMetadataType';
 
 import { CAPTURE_ALL_VARIABLE_TAG_INNER_REGEX } from '../../constants/CaptureAllVariableTagInnerRegex';
 import { parseVariablePath } from '../../utils/variable-path.util';
-import { type BaseOutputSchemaV2 } from '../types/base-output-schema.type';
+import { type BaseOutputSchemaV2 } from '../types/BaseOutputSchema';
 import {
   type FieldOutputSchemaV2,
   type FindRecordsOutputSchema,
@@ -15,7 +15,9 @@ import {
   type RecordFieldNodeValue,
   type RecordOutputSchemaV2,
   type VariableSearchResult,
-} from '../types/output-schema.type';
+} from '../types/OutputSchema';
+import { isBaseOutputSchemaV2 } from '../guards/isBaseOutputSchemaV2';
+import { isFlattenedArrayOutputSchema } from './flattened-array-output-schema';
 
 const EMPTY_RESULT: VariableSearchResult = {
   variableLabel: undefined,
@@ -27,6 +29,7 @@ const RECORD_STEP_TYPES = [
   'UPDATE_RECORD',
   'DELETE_RECORD',
   'UPSERT_RECORD',
+  'PICK_RECORD',
 ];
 
 const isRecordOutputSchemaV2 = (
@@ -49,8 +52,6 @@ const stripBrackets = (rawVariableName: string): string =>
     CAPTURE_ALL_VARIABLE_TAG_INNER_REGEX,
     (_, variableName) => variableName,
   );
-
-// Record output schema navigation
 
 const getFieldFromSchema = (
   fieldKey: string,
@@ -115,11 +116,13 @@ const buildRecordVariableResult = (
   stepNameLabel?: string,
 ): VariableSearchResult => {
   const targetField = getFieldFromSchema(targetFieldName, targetSchema);
+  const targetRecordObject =
+    isRecordOutputSchemaV2(targetSchema) && isIdFieldName(targetFieldName)
+      ? targetSchema.object
+      : undefined;
   const variableLabel =
-    isFullRecord &&
-    isRecordOutputSchemaV2(targetSchema) &&
-    isIdFieldName(targetFieldName)
-      ? targetSchema.object.label
+    isFullRecord && isDefined(targetRecordObject)
+      ? targetRecordObject.label
       : targetField?.label;
 
   if (!variableLabel) {
@@ -141,6 +144,7 @@ const buildRecordVariableResult = (
       targetSchema,
       targetFieldName,
     ),
+    objectMetadataId: targetRecordObject?.objectMetadataId,
   };
 };
 
@@ -174,8 +178,6 @@ export const searchRecordOutputSchema = ({
     stepNameLabel,
   );
 };
-
-// Base output schema navigation
 
 const navigateBaseToTargetField = (
   startingSchema: BaseOutputSchemaV2,
@@ -236,10 +238,11 @@ const searchBaseOutputSchema = ({
     variableLabel: targetField.label,
     variablePathLabel,
     variableType: targetField.type,
+    objectMetadataId: targetField.isLeaf
+      ? targetField.objectMetadataId
+      : undefined,
   };
 };
-
-// Per-schema-type search functions
 
 const searchThroughRecordOutputSchema = ({
   stepName,
@@ -409,6 +412,7 @@ const searchThroughFindRecordsOutputSchema = ({
         ? `${basePath} (${stepNameLabel})`
         : basePath,
       variableType: FieldMetadataType.ARRAY,
+      objectMetadataId: allField?.objectMetadataId,
     };
   }
 
@@ -452,6 +456,8 @@ const searchThroughFormOutputSchema = ({
       variableLabel: formField.label,
       variablePathLabel: `${stepName} > ${formField.label}`,
       variableType: formField.type,
+      fieldMetadataId:
+        'fieldMetadataId' in formField ? formField.fieldMetadataId : undefined,
     };
   }
 
@@ -477,21 +483,23 @@ const searchThroughCodeOutputSchema = ({
   codeOutputSchema: unknown;
   rawVariableName: string;
 }): VariableSearchResult => {
-  if (!isDefined(codeOutputSchema)) {
+  if (!isBaseOutputSchemaV2(codeOutputSchema)) {
     return EMPTY_RESULT;
   }
 
-  if (
-    isObject(codeOutputSchema) &&
-    '_outputSchemaType' in codeOutputSchema &&
-    codeOutputSchema._outputSchemaType === 'LINK'
-  ) {
-    return EMPTY_RESULT;
+  const parts = parseVariablePath(stripBrackets(rawVariableName));
+
+  if (parts.length === 1 && isFlattenedArrayOutputSchema(codeOutputSchema)) {
+    return {
+      variableLabel: stepName,
+      variablePathLabel: stepName,
+      variableType: FieldMetadataType.ARRAY,
+    };
   }
 
   return searchThroughBaseOutputSchema({
     stepName,
-    baseOutputSchema: codeOutputSchema as BaseOutputSchemaV2,
+    baseOutputSchema: codeOutputSchema,
     rawVariableName,
   });
 };
@@ -540,7 +548,7 @@ const searchThroughIteratorOutputSchema = ({
   }
 
   if (iteratorResultKey === 'currentItem') {
-    const schema = iteratorOutputSchema.currentItem.value;
+    const schema = iteratorOutputSchema.currentItem?.value;
 
     if (!isDefined(schema)) {
       return EMPTY_RESULT;
@@ -647,8 +655,6 @@ const searchThroughManualTriggerOutputSchema = ({
 
   return EMPTY_RESULT;
 };
-
-// Main dispatcher
 
 export const searchVariableInOutputSchema = ({
   schema,

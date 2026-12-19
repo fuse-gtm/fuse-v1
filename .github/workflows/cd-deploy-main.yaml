@@ -17,24 +17,6 @@ on:
         required: false
         default: true
         type: boolean
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/cd-deploy-main.yaml"
-      - "packages/twenty-docker/**"
-      - "packages/twenty-server/**"
-      - "packages/twenty-front/**"
-      - "packages/twenty-shared/**"
-      - "packages/twenty-ui/**"
-      - "packages/twenty-sdk/**"
-      - "packages/twenty-emails/**"
-      - ".yarn/**"
-      - "package.json"
-      - "yarn.lock"
-      - ".yarnrc.yml"
-      - "nx.json"
-      - "tsconfig.base.json"
 
 permissions:
   contents: read
@@ -53,6 +35,7 @@ env:
 
 jobs:
   build-and-deploy:
+    if: github.repository == 'fuse-gtm/fuse-v1' && github.ref == 'refs/heads/main'
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
@@ -74,10 +57,11 @@ jobs:
 
       - name: Compute image metadata
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
         run: |
           set -euo pipefail
           SHORT_SHA="$(git rev-parse --short=10 HEAD)"
-          INPUT_TAG="${{ github.event.inputs.image_tag }}"
 
           if [ -n "${INPUT_TAG}" ]; then
             IMAGE_TAG="${INPUT_TAG}"
@@ -122,8 +106,8 @@ jobs:
         id: deploy
         env:
           IMAGE_REF: ${{ steps.meta.outputs.image_ref }}
-          REGISTER_CRONS: ${{ github.event_name == 'push' && 'true' || github.event.inputs.register_crons }}
-          VERIFY_PUBLIC_URL: ${{ github.event_name == 'push' && 'true' || github.event.inputs.verify_public_url }}
+          REGISTER_CRONS: ${{ inputs.register_crons }}
+          VERIFY_PUBLIC_URL: ${{ inputs.verify_public_url }}
         run: |
           set -euo pipefail
 

@@ -10,4 +10,5 @@ export default defineAgent({
   description:
     'AI operator prompt for agency program review, attribution, and taxonomy-safe guidance.',
   prompt: AGENCY_PROGRAM_OPERATOR_AGENT_PROMPT,
+  responseFormat: { type: 'text' },
 });

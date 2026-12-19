@@ -1,17 +1,23 @@
 name: Visual Regression Dispatch
 
-# Dispatches visual regression processing to ci-privileged after CI completes.
+# Dispatches visual regression processing to twenty-factory after CI completes.
 # Runs in the context of the base repo (not the fork) so it has access to secrets,
-# making it work for external contributor PRs.
+# making it work for external contributor PRs. On main, CI Main calls it as soon as
+# CI UI or CI Front succeeds, without waiting for the rest of the run.
 #
-# All paths trigger the same ci-privileged workflow (post-visual-regression-comment.yaml)
-# via workflow_dispatch, passing the project as an input. ci-privileged routes to the
+# All paths trigger the same twenty-factory workflow (post-visual-regression-comment.yaml)
+# via workflow_dispatch, passing the project as an input. twenty-factory routes to the
 # correct Argos project based on it.
 
 on:
   workflow_run:
-    workflows: ['CI New UI', 'CI Front']
+    workflows: ['CI UI', 'CI Front']
     types: [completed]
+  workflow_call:
+    inputs:
+      project:
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -20,7 +26,10 @@ permissions:
 
 jobs:
   resolve-context:
-    if: github.repository == 'twentyhq/twenty' && github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.repository == 'twentyhq/twenty' &&
+      (github.event_name != 'workflow_run' ||
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -31,18 +40,22 @@ jobs:
       is_pr: ${{ steps.pr-info.outputs.has_pr }}
       pr_number: ${{ steps.pr-info.outputs.pr_number }}
       merge_base_sha: ${{ steps.merge-base.outputs.sha }}
+      parent_commits: ${{ steps.merge-base.outputs.parent_commits }}
     steps:
       - name: Resolve workflow context
         id: context
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          CALLER_PROJECT: ${{ inputs.project }}
         with:
           script: |
-            const name = context.payload.workflow_run.name;
+            const name = context.payload.workflow_run?.name ?? context.workflow;
             const projectByWorkflow = {
-              'CI New UI': 'twenty-ui',
+              'CI UI': 'twenty-ui',
               'CI Front': 'twenty-front',
             };
-            const project = projectByWorkflow[name] ?? 'twenty-front';
+            const project =
+              process.env.CALLER_PROJECT || (projectByWorkflow[name] ?? 'twenty-front');
             const artifactName = `argos-screenshots-${project}`;
             core.setOutput('workflow_name', name);
             core.setOutput('project', project);
@@ -55,15 +68,16 @@ jobs:
         with:
           script: |
             const artifactName = '${{ steps.context.outputs.artifact_name }}';
-            const runId = context.payload.workflow_run.id;
+            const runId = context.payload.workflow_run?.id ?? context.runId;
 
-            const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               run_id: runId,
+              per_page: 100,
             });
 
-            const found = artifacts.artifacts.some(a => a.name === artifactName);
+            const found = artifacts.some(a => a.name === artifactName);
             core.setOutput('exists', found ? 'true' : 'false');
 
             if (!found) {
@@ -128,45 +142,60 @@ jobs:
                 basehead: `main...${headSha}`,
               });
 
-              if (comparison.merge_base_commit?.sha) {
-                core.setOutput('sha', comparison.merge_base_commit.sha);
-                core.info(`Merge base: ${comparison.merge_base_commit.sha}`);
+              const mergeBaseSha = comparison.merge_base_commit?.sha;
+
+              if (mergeBaseSha) {
+                core.setOutput('sha', mergeBaseSha);
+                core.info(`Merge base: ${mergeBaseSha}`);
+
+                const { data: commits } = await github.rest.repos.listCommits({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  sha: mergeBaseSha,
+                  per_page: 100,
+                });
+                const parentCommits = commits.map((commit) => commit.sha);
+                core.setOutput('parent_commits', parentCommits.join(' '));
+                core.info(`Parent commits: ${parentCommits.length}`);
               } else {
                 core.info('Could not determine merge base — will skip reference_commit');
                 core.setOutput('sha', '');
+                core.setOutput('parent_commits', '');
               }
             } catch (error) {
               core.warning(`Failed to compute merge base: ${error instanceof Error ? error.message : String(error)}`);
               core.setOutput('sha', '');
+              core.setOutput('parent_commits', '');
             }
 
   # ── Dispatch: pixel diff for the triggering workflow's project (PRs + main) ──
   dispatch-pixel-diff:
     needs: resolve-context
-    if: github.repository == 'twentyhq/twenty' && needs.resolve-context.outputs.has_artifact == 'true'
+    if: needs.resolve-context.outputs.has_artifact == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Mint ci-privileged dispatch token
+      - name: Mint twenty-factory dispatch token
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ vars.TWENTY_WORKFLOW_DISPATCHER_CLIENT_ID }}
           private-key: ${{ secrets.TWENTY_WORKFLOW_DISPATCHER_PRIVATE_KEY }}
           owner: twentyhq
-          repositories: ci-privileged
+          repositories: twenty-factory
           permission-actions: write
 
-      - name: Dispatch to ci-privileged
+      - name: Dispatch to twenty-factory
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PROJECT: ${{ needs.resolve-context.outputs.project }}
           PR_NUMBER: ${{ needs.resolve-context.outputs.pr_number }}
-          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id || github.run_id }}
           REPOSITORY: ${{ github.repository }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
           REFERENCE_COMMIT: ${{ needs.resolve-context.outputs.merge_base_sha }}
+          PARENT_COMMITS: ${{ needs.resolve-context.outputs.parent_commits }}
           ARTIFACT_NAME: ${{ needs.resolve-context.outputs.artifact_name }}
         run: |
           ARGS=(
@@ -184,5 +213,8 @@ jobs:
           if [ -n "$REFERENCE_COMMIT" ]; then
             ARGS+=(-f reference_commit="$REFERENCE_COMMIT")
           fi
+          if [ -n "$PARENT_COMMITS" ]; then
+            ARGS+=(-f parent_commits="$PARENT_COMMITS")
+          fi
 
-          gh workflow run post-visual-regression-comment.yaml --repo twentyhq/ci-privileged --ref main "${ARGS[@]}"
+          gh workflow run post-visual-regression-comment.yaml --repo twentyhq/twenty-factory --ref main "${ARGS[@]}"

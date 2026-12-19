@@ -1,15 +1,20 @@
+import { type InboxMessageWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-message.workspace-entity';
 import { registerEnumType } from '@nestjs/graphql';
 
 import { type APP_LOCALES } from 'twenty-shared/translations';
-import { FieldMetadataType, type FullNameMetadata } from 'twenty-shared/types';
+import { type FullNameMetadata } from 'twenty-shared/types';
 import { type Relation } from 'typeorm';
 
+import { type InboxThreadParticipantWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-thread-participant.workspace-entity';
+import { type InboxThreadWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-thread.workspace-entity';
+import { type InboxMessageReactionWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-message-reaction.workspace-entity';
 import { BaseWorkspaceEntity } from 'src/engine/twenty-orm/base.workspace-entity';
-import { type FieldTypeAndNameMetadata } from 'src/engine/workspace-manager/utils/get-ts-vector-column-expression.util';
 import { type AttachmentWorkspaceEntity } from 'src/modules/attachment/standard-objects/attachment.workspace-entity';
 import { type BlocklistWorkspaceEntity } from 'src/modules/blocklist/standard-objects/blocklist.workspace-entity';
+import { type CalendarChannelEventAssociationWorkspaceEntity } from 'src/modules/calendar/common/standard-objects/calendar-channel-event-association.workspace-entity';
 import { type CalendarEventParticipantWorkspaceEntity } from 'src/modules/calendar/common/standard-objects/calendar-event-participant.workspace-entity';
 import { type CompanyWorkspaceEntity } from 'src/modules/company/standard-objects/company.workspace-entity';
+import { type MessageChannelMessageAssociationWorkspaceEntity } from 'src/modules/messaging/common/standard-objects/message-channel-message-association.workspace-entity';
 import { type MessageParticipantWorkspaceEntity } from 'src/modules/messaging/common/standard-objects/message-participant.workspace-entity';
 import { type OpportunityWorkspaceEntity } from 'src/modules/opportunity/standard-objects/opportunity.workspace-entity';
 import { type TaskWorkspaceEntity } from 'src/modules/task/standard-objects/task.workspace-entity';
@@ -52,21 +57,16 @@ registerEnumType(WorkspaceMemberDateFormatEnum, {
     'Date format as Month first, Day first, Year first or system as default',
 });
 
-const NAME_FIELD_NAME = 'name';
-const USER_EMAIL_FIELD_NAME = 'userEmail';
-
-export const SEARCH_FIELDS_FOR_WORKSPACE_MEMBER: FieldTypeAndNameMetadata[] = [
-  { name: NAME_FIELD_NAME, type: FieldMetadataType.FULL_NAME },
-  { name: USER_EMAIL_FIELD_NAME, type: FieldMetadataType.TEXT },
-];
-
 export class WorkspaceMemberWorkspaceEntity extends BaseWorkspaceEntity {
   position: number;
   name: FullNameMetadata;
   colorScheme: string;
+  uiScale: string;
+  openRecordIn: string;
   locale: keyof typeof APP_LOCALES;
   avatarUrl: string | null;
   userEmail: string | null;
+  jobTitle: string | null;
   calendarStartDay: number;
   userId: string;
   timeZone: string;
@@ -80,7 +80,19 @@ export class WorkspaceMemberWorkspaceEntity extends BaseWorkspaceEntity {
   calendarEventParticipants: Relation<
     CalendarEventParticipantWorkspaceEntity[]
   >;
+  accountOwnerForCalendarChannelEventAssociations: Relation<
+    CalendarChannelEventAssociationWorkspaceEntity[]
+  >;
+  accountOwnerForMessageChannelMessageAssociations: Relation<
+    MessageChannelMessageAssociationWorkspaceEntity[]
+  >;
   timelineActivities: Relation<TimelineActivityWorkspaceEntity[]>;
+  inboxMessages: Relation<InboxMessageWorkspaceEntity[]>;
+
+  inboxThreads: Relation<InboxThreadWorkspaceEntity[]>;
+  assignedInboxThreads: Relation<InboxThreadWorkspaceEntity[]>;
+  inboxThreadParticipants: Relation<InboxThreadParticipantWorkspaceEntity[]>;
+  inboxMessageReactions: Relation<InboxMessageReactionWorkspaceEntity[]>;
   ownedOpportunities: Relation<OpportunityWorkspaceEntity[]>;
   searchVector: string;
   numberFormat: string;

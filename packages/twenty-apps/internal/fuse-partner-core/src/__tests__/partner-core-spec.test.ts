@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {
   FUSE_COMMERCIAL_MODELS,
   FUSE_PROGRAM_MECHANICS,
-  validatePartnerAppSpec,
-} from 'twenty-shared/application';
+} from 'twenty-shared/application/partnerAppSpecType';
+import { validatePartnerAppSpec } from 'twenty-shared/application/validatePartnerAppSpec';
 import { fusePartnerCoreSpec } from 'src/partner-app-spec';
 
 const result = validatePartnerAppSpec(fusePartnerCoreSpec);

@@ -1,79 +1,162 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import { isDefined } from 'twenty-shared/utils';
+import { isUUID } from 'class-validator';
+import {
+  getFieldPermissionUniversalIdentifier,
+  getObjectPermissionUniversalIdentifier,
+  type LegacyCompliantRoleManifest,
+  getReachableObjectPermissionsFromRoleManifest,
+  getRecordsPermissionsFromRoleManifest,
+  normalizeLegacyCompliantRoleManifest,
+} from 'twenty-shared/application';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
+import { isMcpServerBundledApplication } from 'src/engine/core-modules/application/application-bundled/utils/is-mcp-server-bundled-application.util';
+import { CoreEntityCacheService } from 'src/engine/core-entity-cache/services/core-entity-cache.service';
+import { buildApplicationContentFromManifest } from 'src/engine/core-modules/application/application-content/utils/build-application-content-from-manifest.util';
+import { MARKETPLACE_CATALOG_CACHE_ENTITY_ID } from 'src/engine/core-modules/application/application-marketplace/constants/marketplace-apps-cache.constant';
+import { MARKETPLACE_CONNECT_LISTINGS } from 'src/engine/core-modules/application/application-marketplace/constants/marketplace-connect-listings.constant';
+import { findMarketplaceConnectListing } from 'src/engine/core-modules/application/application-marketplace/utils/find-marketplace-connect-listing.util';
+import { toMarketplaceConnectListingAppDetailDTO } from 'src/engine/core-modules/application/application-marketplace/utils/to-marketplace-connect-listing-app-detail-dto.util';
+import { toMarketplaceConnectListingAppDTO } from 'src/engine/core-modules/application/application-marketplace/utils/to-marketplace-connect-listing-app-dto.util';
+import { DomainServerConfigService } from 'src/engine/core-modules/domain/domain-server-config/services/domain-server-config.service';
+import { MarketplaceAppDTO } from 'src/engine/core-modules/application/application-marketplace/dtos/marketplace-app.dto';
+import { MarketplaceAppDetailDTO } from 'src/engine/core-modules/application/application-marketplace/dtos/marketplace-app-detail.dto';
+import { doesApplicationBillCredits } from 'src/engine/core-modules/application/utils/does-application-bill-credits.util';
+import { toManifestBillingPriceDtos } from 'src/engine/core-modules/application/utils/to-manifest-billing-price-dtos.util';
+import { toApplicationCapabilities } from 'src/engine/core-modules/application/utils/to-application-capabilities.util';
+import { toRequestedIframeMediaPermissionsOrThrow } from 'src/engine/core-modules/application/utils/to-requested-iframe-media-permissions-or-throw.util';
+import { MarketplaceAppRoleDTO } from 'src/engine/core-modules/application/application-marketplace/dtos/marketplace-app-role.dto';
+import { ApplicationRegistrationAssetUrlService } from 'src/engine/core-modules/application/application-registration/application-registration-asset-url.service';
 import { type ApplicationRegistrationEntity } from 'src/engine/core-modules/application/application-registration/application-registration.entity';
 import {
   ApplicationRegistrationException,
   ApplicationRegistrationExceptionCode,
 } from 'src/engine/core-modules/application/application-registration/application-registration.exception';
-import { ApplicationRegistrationVariableService } from 'src/engine/core-modules/application/application-registration-variable/application-registration-variable.service';
-import { ApplicationRegistrationService } from 'src/engine/core-modules/application/application-registration/application-registration.service';
-import { MarketplaceCatalogSyncCronJob } from 'src/engine/core-modules/application/application-marketplace/crons/marketplace-catalog-sync.cron.job';
-import { MarketplaceAppDTO } from 'src/engine/core-modules/application/application-marketplace/dtos/marketplace-app.dto';
-import { MarketplaceAppDetailDTO } from 'src/engine/core-modules/application/application-marketplace/dtos/marketplace-app-detail.dto';
-import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
-import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
-import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { ApplicationRegistrationLookupService } from 'src/engine/core-modules/application/application-registration/application-registration-lookup/application-registration-lookup.service';
+import { getApplicationAuthorDisplayName } from 'src/engine/core-modules/application/application-registration/utils/get-application-author-display-name.util';
+import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 
 @Injectable()
 export class MarketplaceQueryService {
-  private readonly logger = new Logger(MarketplaceQueryService.name);
-  private hasSyncBeenEnqueued = false;
-
   constructor(
-    private readonly applicationRegistrationService: ApplicationRegistrationService,
-    private readonly applicationRegistrationVariableService: ApplicationRegistrationVariableService,
-    @InjectMessageQueue(MessageQueue.cronQueue)
-    private readonly messageQueueService: MessageQueueService,
+    private readonly applicationRegistrationLookupService: ApplicationRegistrationLookupService,
+    private readonly applicationRegistrationAssetUrlService: ApplicationRegistrationAssetUrlService,
+    private readonly coreEntityCacheService: CoreEntityCacheService,
+    private readonly applicationService: ApplicationService,
+    private readonly domainServerConfigService: DomainServerConfigService,
   ) {}
 
-  async findManyMarketplaceApps(): Promise<MarketplaceAppDTO[]> {
-    const registrations =
-      await this.applicationRegistrationService.findManyListed();
+  async findManyMarketplaceApps({
+    universalIdentifiers,
+    isListed,
+    shouldIncludeConnectListings = false,
+    shouldIncludeMcpServerApplications = false,
+  }: {
+    universalIdentifiers?: string[];
+    isListed?: boolean;
+    shouldIncludeConnectListings?: boolean;
+    shouldIncludeMcpServerApplications?: boolean;
+  } = {}): Promise<MarketplaceAppDTO[]> {
+    const appsByUniversalIdentifier =
+      (await this.coreEntityCacheService.get(
+        'marketplaceCatalog',
+        MARKETPLACE_CATALOG_CACHE_ENTITY_ID,
+      )) ?? {};
 
-    if (registrations.length === 0) {
-      if (!this.hasSyncBeenEnqueued) {
-        this.hasSyncBeenEnqueued = true;
-        this.logger.log(
-          'No marketplace registrations found, enqueuing one-time sync job',
-        );
-        await this.messageQueueService.add(
-          MarketplaceCatalogSyncCronJob.name,
-          {},
-          { id: 'marketplace-catalog-sync' }, // Avoids triggering multiple pending jobs
-        );
-      }
+    const catalogApps = (
+      isNonEmptyArray(universalIdentifiers)
+        ? universalIdentifiers
+            .map(
+              (universalIdentifier) =>
+                appsByUniversalIdentifier[universalIdentifier],
+            )
+            .filter(isDefined)
+        : Object.values(appsByUniversalIdentifier)
+    )
+      .filter(
+        (app) =>
+          shouldIncludeMcpServerApplications ||
+          !isMcpServerBundledApplication(app.id),
+      )
+      // Entries cached before the field existed carry no value
+      .map((app) => ({ ...app, hasMcpServers: app.hasMcpServers ?? false }));
 
-      return [];
+    const apps = shouldIncludeConnectListings
+      ? [...this.findConnectListingApps(universalIdentifiers), ...catalogApps]
+      : catalogApps;
+
+    if (!isDefined(isListed)) {
+      return apps;
     }
 
-    const configuredStatuses =
-      await this.applicationRegistrationVariableService.isConfiguredBatch(
-        registrations.map((registration) => registration.id),
-      );
-
-    return registrations
-      .filter((registration) => configuredStatuses.get(registration.id) ?? true)
-      .map((registration) => this.toMarketplaceAppDTO(registration));
+    return apps.filter((app) => app.isListed === isListed);
   }
 
-  async findMarketplaceAppDetail(
-    universalIdentifier: string,
-  ): Promise<MarketplaceAppDetailDTO> {
+  private findConnectListingApps(
+    universalIdentifiers?: string[],
+  ): MarketplaceAppDTO[] {
+    const frontBaseUrl = this.domainServerConfigService.getBaseUrl();
+    const connectListings = isNonEmptyArray(universalIdentifiers)
+      ? universalIdentifiers
+          .map(findMarketplaceConnectListing)
+          .filter(isDefined)
+      : MARKETPLACE_CONNECT_LISTINGS;
+
+    return connectListings.map((connectListing) =>
+      toMarketplaceConnectListingAppDTO({ connectListing, frontBaseUrl }),
+    );
+  }
+
+  async findMarketplaceAppDetail({
+    universalIdentifier,
+    shouldIncludeConnectListings = false,
+    shouldIncludeMcpServerApplications = false,
+    shouldIncludeBillingPrices = false,
+  }: {
+    universalIdentifier: string;
+    shouldIncludeConnectListings?: boolean;
+    shouldIncludeMcpServerApplications?: boolean;
+    shouldIncludeBillingPrices?: boolean;
+  }): Promise<MarketplaceAppDetailDTO> {
+    const connectListing = shouldIncludeConnectListings
+      ? findMarketplaceConnectListing(universalIdentifier)
+      : undefined;
+
+    if (isDefined(connectListing)) {
+      return toMarketplaceConnectListingAppDetailDTO({
+        connectListing,
+        frontBaseUrl: this.domainServerConfigService.getBaseUrl(),
+      });
+    }
+
+    if (
+      !shouldIncludeMcpServerApplications &&
+      isMcpServerBundledApplication(universalIdentifier)
+    ) {
+      throw new ApplicationRegistrationException(
+        `No application registration found for identifier "${universalIdentifier}"`,
+        ApplicationRegistrationExceptionCode.APPLICATION_REGISTRATION_NOT_FOUND,
+      );
+    }
+
     const registration =
       await this.findRegistrationByUniversalIdentifier(universalIdentifier);
 
-    return this.toMarketplaceAppDetailDTO(registration);
+    return this.toMarketplaceAppDetailDTO({
+      registration,
+      shouldIncludeBillingPrices,
+    });
   }
 
   async findRegistrationByUniversalIdentifier(
     universalIdentifier: string,
   ): Promise<ApplicationRegistrationEntity> {
-    const registration =
-      await this.applicationRegistrationService.findOneByUniversalIdentifier(
-        universalIdentifier,
-      );
+    const registration = isUUID(universalIdentifier)
+      ? await this.applicationRegistrationLookupService.findOneByUniversalIdentifierGlobal(
+          universalIdentifier,
+        )
+      : null;
 
     if (!isDefined(registration)) {
       throw new ApplicationRegistrationException(
@@ -85,26 +168,24 @@ export class MarketplaceQueryService {
     return registration;
   }
 
-  private toMarketplaceAppDTO(
-    registration: ApplicationRegistrationEntity,
-  ): MarketplaceAppDTO {
-    const app = registration.manifest?.application;
+  private async toMarketplaceAppDetailDTO({
+    registration,
+    shouldIncludeBillingPrices,
+  }: {
+    registration: ApplicationRegistrationEntity;
+    shouldIncludeBillingPrices: boolean;
+  }): Promise<MarketplaceAppDetailDTO> {
+    const galleryImageUrls =
+      this.applicationRegistrationAssetUrlService.buildGalleryImageUrls(
+        registration,
+      );
+    const manifest = registration.manifest;
 
-    return {
-      id: registration.universalIdentifier,
-      name: app?.displayName ?? registration.name,
-      description: app?.description ?? '',
-      author: `${app?.author ?? 'Unknown'}`,
-      category: app?.category ?? '',
-      logo: app?.logoUrl ?? undefined,
-      sourcePackage: registration.sourcePackage ?? undefined,
-      isFeatured: registration.isFeatured,
-    };
-  }
+    const installCount =
+      await this.applicationService.countInstalledWorkspacesForApplication(
+        registration.universalIdentifier,
+      );
 
-  private toMarketplaceAppDetailDTO(
-    registration: ApplicationRegistrationEntity,
-  ): MarketplaceAppDetailDTO {
     return {
       id: registration.id,
       universalIdentifier: registration.universalIdentifier,
@@ -113,8 +194,172 @@ export class MarketplaceQueryService {
       sourcePackage: registration.sourcePackage ?? undefined,
       latestAvailableVersion: registration.latestAvailableVersion ?? undefined,
       isListed: registration.isListed,
-      isFeatured: registration.isFeatured,
+      description:
+        registration.description ??
+        registration.manifest?.application?.description ??
+        undefined,
+      author:
+        getApplicationAuthorDisplayName(
+          registration.author ?? registration.manifest?.application?.author,
+        ) ?? undefined,
+      category:
+        registration.category ??
+        registration.manifest?.application?.category ??
+        undefined,
+      logoUrl:
+        this.applicationRegistrationAssetUrlService.buildLogoUrl(
+          registration,
+        ) ?? undefined,
+      websiteUrl:
+        registration.websiteUrl ??
+        registration.manifest?.application?.websiteUrl ??
+        undefined,
+      aboutDescription:
+        registration.aboutDescription ??
+        registration.manifest?.application?.aboutDescription ??
+        undefined,
+      pricingDescription:
+        registration.pricingDescription ??
+        registration.manifest?.application?.billing?.description ??
+        undefined,
+      termsUrl:
+        registration.termsUrl ??
+        registration.manifest?.application?.termsUrl ??
+        undefined,
+      emailSupport:
+        registration.emailSupport ??
+        registration.manifest?.application?.emailSupport ??
+        undefined,
+      issueReportUrl:
+        registration.issueReportUrl ??
+        registration.manifest?.application?.issueReportUrl ??
+        undefined,
+      screenshots: galleryImageUrls,
+      galleryImages: galleryImageUrls,
+      installCount,
+      defaultRoleUniversalIdentifier:
+        registration.manifest?.application?.defaultRoleUniversalIdentifier,
+      roles: isDefined(manifest)
+        ? manifest.roles?.map((role) =>
+            this.toMarketplaceAppRoleDTO({
+              role,
+              applicationUniversalIdentifier:
+                manifest.application?.universalIdentifier ??
+                registration.universalIdentifier,
+            }),
+          )
+        : undefined,
+      objects: manifest?.objects?.map(
+        ({ universalIdentifier, labelSingular, labelPlural }) => ({
+          universalIdentifier,
+          labelSingular,
+          labelPlural,
+        }),
+      ),
+      requestedCapabilities: toApplicationCapabilities(
+        manifest?.application?.requestedCapabilities,
+      ),
+      requestedIframeMediaPermissions: toRequestedIframeMediaPermissionsOrThrow(
+        manifest?.application?.requestedIframeMediaPermissions,
+      ),
+      billsCredits: doesApplicationBillCredits(manifest?.application?.billing),
+      billingPrices: shouldIncludeBillingPrices
+        ? toManifestBillingPriceDtos(manifest?.application?.billing)
+        : [],
+      content: isDefined(manifest)
+        ? buildApplicationContentFromManifest(manifest)
+        : undefined,
       manifest: registration.manifest ?? undefined,
+    };
+  }
+
+  private toMarketplaceAppRoleDTO({
+    role,
+    applicationUniversalIdentifier,
+  }: {
+    role: LegacyCompliantRoleManifest;
+    applicationUniversalIdentifier: string;
+  }): MarketplaceAppRoleDTO {
+    const normalizedRole = normalizeLegacyCompliantRoleManifest({
+      role,
+      applicationUniversalIdentifier,
+    });
+    const recordsPermissions = getRecordsPermissionsFromRoleManifest({
+      role: normalizedRole,
+    });
+    const objectUniversalIdentifiersWithRules = new Set(
+      recordsPermissions.rowLevelPermissionRules.map(
+        (rule) => rule.objectUniversalIdentifier,
+      ),
+    );
+
+    return {
+      universalIdentifier: role.universalIdentifier,
+      label: role.label,
+      description: role.description,
+      icon: role.icon,
+      canUpdateAllSettings: role.canUpdateAllSettings,
+      canAccessAllTools: role.canAccessAllTools,
+      canAccessAllInboxChannels: normalizedRole.canAccessAllInboxChannels,
+      canReadAllObjectRecords: recordsPermissions.canReadAllObjectRecords,
+      canUpdateAllObjectRecords: recordsPermissions.canUpdateAllObjectRecords,
+      canSoftDeleteAllObjectRecords:
+        recordsPermissions.canSoftDeleteAllObjectRecords,
+      canDestroyAllObjectRecords: recordsPermissions.canDestroyAllObjectRecords,
+      permissionFlagUniversalIdentifiers:
+        role.permissionFlagUniversalIdentifiers,
+      objectPermissions: recordsPermissions.objectPermissions.map(
+        (permission) => {
+          const { objectUniversalIdentifier } = permission;
+          // The listing has no rules yet, so an object reached through rules shows what they grant
+          const reachablePermissions = objectUniversalIdentifiersWithRules.has(
+            objectUniversalIdentifier,
+          )
+            ? getReachableObjectPermissionsFromRoleManifest({
+                role: normalizedRole,
+                objectUniversalIdentifier,
+              })
+            : undefined;
+
+          return {
+            universalIdentifier:
+              permission.universalIdentifier ??
+              getObjectPermissionUniversalIdentifier({
+                applicationUniversalIdentifier,
+                roleUniversalIdentifier: role.universalIdentifier,
+                objectUniversalIdentifier,
+              }),
+            objectUniversalIdentifier,
+            canReadObjectRecords:
+              reachablePermissions?.canReadObjectRecords ??
+              permission.canReadObjectRecords,
+            canUpdateObjectRecords:
+              reachablePermissions?.canUpdateObjectRecords ??
+              permission.canUpdateObjectRecords,
+            canSoftDeleteObjectRecords:
+              reachablePermissions?.canSoftDeleteObjectRecords ??
+              permission.canSoftDeleteObjectRecords,
+            canDestroyObjectRecords:
+              reachablePermissions?.canDestroyObjectRecords ??
+              permission.canDestroyObjectRecords,
+          };
+        },
+      ),
+      fieldPermissions: recordsPermissions.fieldPermissions.map(
+        (permission) => ({
+          universalIdentifier:
+            permission.universalIdentifier ??
+            getFieldPermissionUniversalIdentifier({
+              applicationUniversalIdentifier,
+              roleUniversalIdentifier: role.universalIdentifier,
+              fieldUniversalIdentifier: permission.fieldUniversalIdentifier,
+            }),
+          objectUniversalIdentifier: permission.objectUniversalIdentifier,
+          fieldUniversalIdentifier: permission.fieldUniversalIdentifier,
+          canReadFieldValue: permission.canReadFieldValue,
+          canUpdateFieldValue: permission.canUpdateFieldValue,
+        }),
+      ),
     };
   }
 }

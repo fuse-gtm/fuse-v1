@@ -14,12 +14,13 @@ import { getRecordFilterOperands } from '@/object-record/record-filter/utils/get
 import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
 import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
 import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
-import { ViewBarFilterDropdownIds } from '@/views/constants/ViewBarFilterDropdownIds';
+import { ObjectFilterDropdownComponentInstanceContext } from '@/object-record/object-filter-dropdown/states/contexts/ObjectFilterDropdownComponentInstanceContext';
+import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
 
 import { useStore } from 'jotai';
 import { useCallback } from 'react';
 import { getFilterTypeFromFieldType, isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
+import { v7 } from 'uuid';
 
 export const useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
   () => {
@@ -55,11 +56,14 @@ export const useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
       useUpsertObjectFilterDropdownCurrentFilter();
 
     const { pushFocusItemToFocusStack } = usePushFocusItemToFocusStack();
+    const filterDropdownId = useAvailableComponentInstanceIdOrThrow(
+      ObjectFilterDropdownComponentInstanceContext,
+    );
     const { getInitialFilterValue } = useGetInitialFilterValue();
 
     const store = useStore();
 
-    const initializeFilterOnFieldMetataItemFromViewBarFilterDropdown =
+    const initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
       useCallback(
         (fieldMetadataItem: FieldMetadataItem) => {
           store.set(
@@ -75,7 +79,7 @@ export const useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
 
           if (filterType === 'RELATION' || filterType === 'SELECT') {
             pushFocusItemToFocusStack({
-              focusId: ViewBarFilterDropdownIds.MAIN,
+              focusId: filterDropdownId,
               component: {
                 type: FocusComponentType.DROPDOWN,
                 instanceId: fieldMetadataItem.id,
@@ -124,7 +128,7 @@ export const useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
               );
 
               const initialDateRecordFilter: RecordFilter = {
-                id: v4(),
+                id: v7(),
                 fieldMetadataId: fieldMetadataItem.id,
                 operand: defaultOperand,
                 displayValue,
@@ -144,6 +148,7 @@ export const useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
         },
         [
           store,
+          filterDropdownId,
           fieldMetadataItemUsedInDropdownCallbackState,
           currentRecordFiltersCallbackState,
           objectFilterDropdownFilterIsSelectedCallbackState,
@@ -157,6 +162,6 @@ export const useInitializeFilterOnFieldMetadataItemFromViewBarFilterDropdown =
       );
 
     return {
-      initializeFilterOnFieldMetataItemFromViewBarFilterDropdown,
+      initializeFilterOnFieldMetadataItemFromViewBarFilterDropdown,
     };
   };

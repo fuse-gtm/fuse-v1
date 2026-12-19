@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 
+import { type GraphError } from '@microsoft/microsoft-graph-client';
 import { type Event } from '@microsoft/microsoft-graph-types';
+import { isDefined } from 'twenty-shared/utils';
 
+import { MicrosoftCalendarEventsImportErrorHandler } from 'src/modules/calendar/calendar-event-import-manager/drivers/microsoft-calendar/services/microsoft-calendar-events-import-error-handler.service';
 import { formatMicrosoftCalendarEvents } from 'src/modules/calendar/calendar-event-import-manager/drivers/microsoft-calendar/utils/format-microsoft-calendar-event.util';
-import { parseMicrosoftCalendarError } from 'src/modules/calendar/calendar-event-import-manager/drivers/microsoft-calendar/utils/parse-microsoft-calendar-error.util';
-import { type FetchedCalendarEvent } from 'src/modules/calendar/common/types/fetched-calendar-event';
+import { type FetchedCalendarEvent } from 'src/modules/calendar/common/types/fetched-calendar-event.type';
 import { MicrosoftOAuth2ClientProvider } from 'src/modules/connected-account/oauth2-client-manager/drivers/microsoft/microsoft-oauth2-client.provider';
 import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
 
@@ -12,29 +14,39 @@ import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connect
 export class MicrosoftCalendarImportEventsService {
   constructor(
     private readonly microsoftOAuth2ClientProvider: MicrosoftOAuth2ClientProvider,
+    private readonly microsoftCalendarEventsImportErrorHandler: MicrosoftCalendarEventsImportErrorHandler,
   ) {}
 
   public async getCalendarEvents(
     connectedAccount: Pick<ConnectedAccountEntity, 'provider' | 'id'>,
-    changedEventIds: string[],
+    eventExternalIds: string[],
   ): Promise<FetchedCalendarEvent[]> {
-    try {
-      const microsoftClient =
-        await this.microsoftOAuth2ClientProvider.getClient(connectedAccount.id);
+    const microsoftClient = await this.microsoftOAuth2ClientProvider.getClient(
+      connectedAccount.id,
+    );
 
-      const events: Event[] = [];
+    const events: Event[] = [];
 
-      for (const changedEventId of changedEventIds) {
-        const event = await microsoftClient
-          .api(`/me/calendar/events/${changedEventId}`)
-          .get();
+    for (const eventExternalId of eventExternalIds) {
+      const event: Event | null = await microsoftClient
+        .api(`/me/calendar/events/${eventExternalId}`)
+        .header('Prefer', 'outlook.body-content-type="text"')
+        .get()
+        .catch((error: GraphError) => {
+          if (error.statusCode === 404) {
+            return null;
+          }
 
+          return this.microsoftCalendarEventsImportErrorHandler.handleError(
+            error,
+          );
+        });
+
+      if (isDefined(event)) {
         events.push(event);
       }
-
-      return formatMicrosoftCalendarEvents(events);
-    } catch (error) {
-      throw parseMicrosoftCalendarError(error);
     }
+
+    return formatMicrosoftCalendarEvents(events);
   }
 }
